@@ -1,0 +1,114 @@
+# SpentFlow 💳✈️
+
+**SpentFlow** is a modern, privacy-focused Android application designed for corporate expense tracking, business travel management, and multi-currency receipt management.
+
+Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Device ML Kit OCR**, SpentFlow delivers fast, offline-first receipt scanning, dynamic live currency conversions, and PDF report generation.
+
+---
+
+## ✨ Key Features
+
+### 📸 On-Device Receipt SmartScan (ML Kit OCR)
+- **Instant Offline OCR**: Powered by Google ML Kit (`com.google.mlkit:text-recognition`) for ~30ms local text extraction.
+- **Auto-Parsing**: Automatically detects merchant name, total amount, currency symbol, and payment method from receipt photos.
+- **Permanent Local Storage**: Receipt images are securely stored in the app's private files directory (`filesDir/receipts/`) and linked to expenses.
+- **Full-Screen Photo Viewer**: Interactive modal dialog for viewing, zooming, and reviewing attached receipt photos.
+
+### ✈️ Business Trips & Destination Autocomplete
+- **Auto-City & Currency Lookup**: Built-in database of 100+ global business destinations (with OpenStreetMap Nominatim API fallback) that automatically sets trip destination and local currency (e.g. *Tokyo → JPY*, *Paris → EUR*, *London → GBP*).
+- **Custom Trip Exchange Rates**: Option to set fixed exchange rate overrides per trip (e.g. *1 EUR = 1.08 USD*), instantly updating trip total costs and linked expense conversions in real time.
+
+### 📊 Expense Reports & Direct Room Persistence
+- **Direct Local Saving**: Reports save directly to Room SQLite without complex approval or submission workflow delays.
+- **Interactive PDF & CSV Export**: Export comprehensive PDF expense reports complete with itemized summaries, totals in home currency, and embedded high-resolution receipt photo appendix pages.
+
+### 🌐 Live Multi-Currency Conversion Engine
+- **Live Exchange Rates**: Integrates with [ExchangeRate-API](https://open.er-api.com/v6/latest/USD) with automatic `SharedPreferences` caching.
+- **App-Wide Reactive Sync**: Updating FX rates in Settings instantly re-calculates metrics across Dashboard, Reports, Trips, and Analytics screens.
+
+### 📈 Analytics & Insights
+- **Monthly Spend Trends**: Visual bar charts tracking spending over time.
+- **Category Breakdown**: Donut charts showing distribution across Travel, Lodging, Meals, Software, and Office Supplies.
+- **Top Merchants**: Automatic identification of top vendor spending.
+
+---
+
+## 🛠️ Tech Stack & Architecture
+
+- **UI Framework**: Jetpack Compose (100% Kotlin UI) with Material 3 (Emerald Design System)
+- **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern with Kotlin `StateFlow` and `combine` reactive streams
+- **Database**: Room v3 with KSP (Kotlin Symbol Processing) & SQLite
+- **Machine Learning**: Google ML Kit Text Recognition
+- **Networking**: `HttpURLConnection` for lightweight ExchangeRate-API & Nominatim queries
+- **Export Engines**: Android `PdfDocument` API + CSV Exporter
+- **Target SDK**: Android 16 (SDK 36) | **Compile SDK**: SDK 37 | **Min SDK**: SDK 26
+
+---
+
+## 📂 Project Structure
+
+```
+com.spentflow.tracker/
+├── data/
+│   ├── local/               # Room Database, DAOs & Entities
+│   │   ├── AppDatabase.kt
+│   │   ├── dao/             # ExpenseDao, TripDao, ReportDao
+│   │   └── entity/          # ExpenseEntity, TripEntity, ReportEntity
+│   ├── model/               # Domain Models (Expense, Trip, Report, CurrencyData)
+│   └── repository/          # ExpenseRepository, TripRepository, ReportRepository
+├── ui/
+│   ├── components/          # Reusable UI Composables
+│   │   ├── ReceiptViewerDialog.kt
+│   │   ├── CityAutocomplete.kt
+│   │   ├── ReportSelector.kt
+│   │   ├── TripSelector.kt
+│   │   ├── CurrencyDropdown.kt
+│   │   └── TripCard.kt / ReportCard.kt / ExpenseCard.kt
+│   ├── navigation/          # AppNavigation & Screen Routing
+│   ├── screens/             # Main App Screens
+│   │   ├── dashboard/       # DashboardScreen & DashboardViewModel
+│   │   ├── expenses/        # ExpenseListScreen & AddEditExpenseScreen
+│   │   ├── reports/         # ReportListScreen, ReportDetailScreen, CreateReportScreen
+│   │   ├── trips/           # TripListScreen, TripDetailScreen, EditTripExchangeRateDialog
+│   │   ├── analytics/       # AnalyticsScreen & AnalyticsViewModel
+│   │   └── settings/        # SettingsScreen & SettingsViewModel
+│   └── theme/               # Material 3 Emerald Color Palette & Typography
+└── utils/                   # Utilities & Helper Engines
+    ├── CurrencyUtils.kt      # Dynamic Currency Conversion Engine
+    ├── ExchangeRateApi.kt    # Live Rates Fetcher & Cache
+    ├── MlKitReceiptScanner.kt# On-Device ML Kit Text Recognition
+    ├── PdfExporter.kt        # PDF Generator with Receipt Appendices
+    ├── CsvExporter.kt        # CSV Report Exporter
+    ├── CityAutocomplete.kt   # Destination Search & Currency Mapping
+    └── ReceiptImageStorage.kt# Permanent Receipt Photo Storage Utility
+```
+
+---
+
+## 🚀 Building & Running
+
+### Prerequisites
+- Android Studio Ladybug (or newer)
+- JDK 17+
+- Android SDK 36
+
+### Commands
+```bash
+# Clone repository
+git clone https://github.com/user/SpentFlow.git
+cd SpentFlow
+
+# Compile Kotlin debug build
+./gradlew compileDebugKotlin
+
+# Build APK
+./gradlew assembleDebug
+
+# Install on connected device or emulator
+./gradlew installDebug
+```
+
+---
+
+## 📄 License
+This project is licensed under the MIT License.

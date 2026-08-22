@@ -1,0 +1,216 @@
+package com.spentflow.tracker.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.spentflow.tracker.data.model.CategorySpend
+import com.spentflow.tracker.data.model.MonthlySpend
+import com.spentflow.tracker.utils.CurrencyUtils
+
+val CategoryColors = listOf(
+    Color(0xFF00D46A), // Emerald
+    Color(0xFF0075FF), // Blue
+    Color(0xFF7C4DFF), // Purple
+    Color(0xFFFFB300), // Amber
+    Color(0xFFFF5252), // Red
+    Color(0xFF00BCD4), // Cyan
+    Color(0xFFE91E63), // Pink
+    Color(0xFF8BC34A), // Light Green
+    Color(0xFF9E9E9E)  // Grey
+)
+
+@Composable
+fun DonutCategoryChart(
+    categorySpends: List<CategorySpend>,
+    currencyCode: String = "USD",
+    modifier: Modifier = Modifier
+) {
+    if (categorySpends.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(180.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "No spending data available yet",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        return
+    }
+
+    val totalAmount = categorySpends.sumOf { it.totalAmount }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Canvas Donut
+        Box(
+            modifier = Modifier.size(140.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(130.dp)) {
+                var startAngle = -90f
+                val strokeWidth = 26.dp.toPx()
+
+                categorySpends.forEachIndexed { index, spend ->
+                    val sweepAngle = (spend.totalAmount / totalAmount * 360f).toFloat()
+                    val color = CategoryColors[index % CategoryColors.size]
+
+                    drawArc(
+                        color = color,
+                        startAngle = startAngle,
+                        sweepAngle = sweepAngle - 2f, // gap
+                        useCenter = false,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                        size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                        topLeft = Offset(strokeWidth / 2, strokeWidth / 2)
+                    )
+                    startAngle += sweepAngle
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Total",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = CurrencyUtils.formatAmount(totalAmount, currencyCode),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(20.dp))
+
+        // Legend Column
+        Column(modifier = Modifier.weight(1f)) {
+            categorySpends.take(5).forEachIndexed { index, spend ->
+                val color = CategoryColors[index % CategoryColors.size]
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = spend.category.displayName,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "${String.format("%.0f", (spend.totalAmount / totalAmount * 100))}%",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MonthlyBarChart(
+    monthlySpends: List<MonthlySpend>,
+    currencyCode: String = "USD",
+    modifier: Modifier = Modifier
+) {
+    if (monthlySpends.isEmpty()) return
+
+    val maxAmount = (monthlySpends.maxOfOrNull { it.totalAmount } ?: 1.0).coerceAtLeast(1.0)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "Monthly Spending Trend",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            monthlySpends.forEach { spend ->
+                val barHeightRatio = (spend.totalAmount / maxAmount).toFloat()
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = CurrencyUtils.formatAmount(spend.totalAmount, currencyCode),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .fillMaxHeight(barHeightRatio.coerceAtLeast(0.05f))
+                            .background(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+                            )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = spend.monthLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
