@@ -66,10 +66,6 @@ fun DashboardScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showScannerModal by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        viewModel.seedSampleDataIfEmpty()
-    }
-
     if (showScannerModal) {
         ReceiptScannerModal(
             onDismiss = { showScannerModal = false },

@@ -47,6 +47,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import android.net.Uri
+
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel
@@ -166,8 +174,129 @@ fun SettingsScreen(
             }
         }
 
+        // Cloud & Data Backup Card
+        item {
+            val context = LocalContext.current
+            var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+            var selectedRestoreUri by remember { mutableStateOf<Uri?>(null) }
+            var isBackupProcessing by remember { mutableStateOf(false) }
 
-        // Data Reset & Seed Actions
+            val exportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    isBackupProcessing = true
+                    viewModel.exportBackup(context, uri) { success ->
+                        isBackupProcessing = false
+                        Toast.makeText(
+                            context,
+                            if (success) "Backup exported to Google Drive / Cloud!" else "Failed to export backup",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+
+            val importLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    selectedRestoreUri = uri
+                    showRestoreConfirmDialog = true
+                }
+            }
+
+            if (showRestoreConfirmDialog && selectedRestoreUri != null) {
+                AlertDialog(
+                    onDismissRequest = { showRestoreConfirmDialog = false },
+                    title = { Text("Restore Database Backup") },
+                    text = { Text("Restoring will replace all current database records with data from the selected backup file. Are you sure you want to proceed?") },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val uriToRestore = selectedRestoreUri ?: return@Button
+                                showRestoreConfirmDialog = false
+                                isBackupProcessing = true
+                                viewModel.restoreBackup(context, uriToRestore) { success ->
+                                    isBackupProcessing = false
+                                    Toast.makeText(
+                                        context,
+                                        if (success) "Database successfully restored from cloud backup!" else "Failed to restore backup file",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text("Restore Now")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showRestoreConfirmDialog = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Cloud & Data Backup",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "Backup & restore database via Google Drive or Cloud",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Button(
+                        onClick = {
+                            val fileName = "spentflow_backup_${System.currentTimeMillis()}.json"
+                            exportLauncher.launch(fileName)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isBackupProcessing,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Export Online Backup (JSON)")
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            importLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isBackupProcessing,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Restore Data from Backup File")
+                    }
+                }
+            }
+        }
+
+
+        // Database Management Card
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -176,22 +305,10 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Sample Data & Reset",
+                        text = "Database Management",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = { viewModel.resetAndSeedData() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Reset to Sample Demo Data")
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedButton(
                         onClick = { viewModel.clearAllData() },

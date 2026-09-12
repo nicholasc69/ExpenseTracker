@@ -29,6 +29,12 @@ interface TripDao {
     @Query("DELETE FROM trips WHERE id = :id")
     suspend fun deleteTripById(id: Long)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrips(trips: List<TripEntity>)
+
+    @Query("SELECT * FROM trips")
+    suspend fun getAllTripsSync(): List<TripEntity>
+
     @Query("DELETE FROM trips")
     suspend fun deleteAll()
 }

@@ -32,6 +32,12 @@ interface ReportDao {
     @Query("UPDATE reports SET status = :status, submittedAt = :submittedAt WHERE id = :reportId")
     suspend fun updateReportStatus(reportId: Long, status: String, submittedAt: Long? = System.currentTimeMillis())
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReports(reports: List<ReportEntity>)
+
+    @Query("SELECT * FROM reports")
+    suspend fun getAllReportsSync(): List<ReportEntity>
+
     @Query("DELETE FROM reports")
     suspend fun deleteAll()
 }

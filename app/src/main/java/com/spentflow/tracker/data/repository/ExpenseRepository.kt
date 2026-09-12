@@ -25,10 +25,6 @@ class ExpenseRepository(
             _homeCurrencyFlow.value = value
         }
 
-    var hasSeededData: Boolean
-        get() = prefs.getBoolean("has_seeded_initial_data", false)
-        set(value) = prefs.edit().putBoolean("has_seeded_initial_data", value).apply()
-
     val allExpenses: Flow<List<Expense>> = expenseDao.getAllExpenses().map { list ->
         list.map { Expense.fromEntity(it) }
     }
@@ -77,6 +73,5 @@ class ExpenseRepository(
 
     suspend fun clearAllData() {
         expenseDao.deleteAll()
-        hasSeededData = true
     }
 }

@@ -25,12 +25,14 @@ class MainActivity : ComponentActivity() {
         val reportRepo = app.reportRepository
         val tripRepo = app.tripRepository
 
+        val backupManager = app.backupManager
+
         val dashboardViewModel = DashboardViewModel(expenseRepo, reportRepo, tripRepo)
         val expenseViewModel = ExpenseViewModel(expenseRepo, reportRepo)
         val reportViewModel = ReportViewModel(reportRepo, expenseRepo)
         val tripViewModel = TripViewModel(tripRepo, expenseRepo, reportRepo)
         val analyticsViewModel = AnalyticsViewModel(expenseRepo, tripRepo)
-        val settingsViewModel = SettingsViewModel(expenseRepo, reportRepo, dashboardViewModel)
+        val settingsViewModel = SettingsViewModel(expenseRepo, reportRepo, tripRepo, backupManager)
 
         setContent {
             ExpenseTrackerTheme {

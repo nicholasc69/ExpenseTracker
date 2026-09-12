@@ -56,6 +56,9 @@ interface ExpenseDao {
     @Query("SELECT SUM(amount) FROM expenses WHERE isReimbursable = 1")
     fun getTotalReimbursableAmount(): Flow<Double?>
 
+    @Query("SELECT * FROM expenses")
+    suspend fun getAllExpensesSync(): List<ExpenseEntity>
+
     @Query("DELETE FROM expenses")
     suspend fun deleteAll()
 }
