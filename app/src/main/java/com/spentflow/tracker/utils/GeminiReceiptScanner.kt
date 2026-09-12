@@ -101,7 +101,7 @@ object GeminiReceiptScanner {
                 receiptUri = savedUri
             )
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("GeminiReceiptScanner", "Gemini OCR scan failed: ${e.localizedMessage}")
             MlKitReceiptScanner.scanReceiptOnDevice(context, imageUri)
         }
     }

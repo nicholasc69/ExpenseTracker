@@ -55,7 +55,7 @@ object PdfExporter {
 
             return file
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("PdfExporter", "Failed to generate PDF report: ${e.localizedMessage}")
             pdfDocument.close()
             return null
         }

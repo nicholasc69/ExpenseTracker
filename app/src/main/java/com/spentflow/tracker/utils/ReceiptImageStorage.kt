@@ -19,7 +19,7 @@ object ReceiptImageStorage {
             }
             Uri.fromFile(permanentFile).toString()
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("ReceiptImageStorage", "Failed to save receipt image locally: ${e.localizedMessage}")
             sourceUri.toString()
         }
     }

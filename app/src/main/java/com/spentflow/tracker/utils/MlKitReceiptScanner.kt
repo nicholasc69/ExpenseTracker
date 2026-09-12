@@ -55,7 +55,7 @@ object MlKitReceiptScanner {
                 receiptUri = savedUri
             )
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("MlKitReceiptScanner", "ML Kit OCR failed: ${e.localizedMessage}")
             val savedUri = ReceiptImageStorage.saveReceiptImageLocally(context, imageUri)
             ReceiptOcrSimulator.scanReceipt(imageUri.toString()).copy(receiptUri = savedUri)
         }

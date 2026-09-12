@@ -79,7 +79,7 @@ fun PdfPreviewModal(
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             currentBitmap = bitmap
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("PdfPreviewModal", "Failed to render PDF page preview: ${e.localizedMessage}")
         }
 
         onDispose {

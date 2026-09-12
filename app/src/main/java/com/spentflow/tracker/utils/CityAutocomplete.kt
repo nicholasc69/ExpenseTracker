@@ -105,7 +105,7 @@ object CityAutocomplete {
                 if (results.isNotEmpty()) return@withContext results
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("CityAutocomplete", "Online city search failed: ${e.localizedMessage}")
         }
         return@withContext searchLocalCities(query)
     }

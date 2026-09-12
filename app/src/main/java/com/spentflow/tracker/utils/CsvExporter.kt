@@ -54,12 +54,20 @@ object CsvExporter {
 
             file
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("CsvExporter", "Failed to export report CSV: ${e.localizedMessage}")
             null
         }
     }
 
     private fun escapeCsv(value: String): String {
-        return value.replace("\"", "\"\"")
+        val escaped = value.replace("\"", "\"\"")
+        return if (escaped.startsWith("=") || escaped.startsWith("+") ||
+            escaped.startsWith("-") || escaped.startsWith("@") ||
+            escaped.startsWith("\t") || escaped.startsWith("\r")
+        ) {
+            "'$escaped"
+        } else {
+            escaped
+        }
     }
 }

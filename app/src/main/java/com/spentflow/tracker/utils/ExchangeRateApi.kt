@@ -54,7 +54,7 @@ object ExchangeRateApi {
             }
             false
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("ExchangeRateApi", "Failed to fetch exchange rates: ${e.localizedMessage}")
             false
         }
     }
