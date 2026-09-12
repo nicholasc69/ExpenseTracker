@@ -1,8 +1,0 @@
-com.spentflow.tracker.app-pngs-0 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/build/generated/res/pngs/debug
-com.spentflow.tracker.app-updated_navigation_xml-1 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/build/generated/updated_navigation_xml/debug
-com.spentflow.tracker.app-packageDebugResources-2 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
-com.spentflow.tracker.app-packageDebugResources-3 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
-com.spentflow.tracker.app-debug-4 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/build/intermediates/merged_res/debug/mergeDebugResources
-com.spentflow.tracker.app-debug-5 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/src/debug/res
-com.spentflow.tracker.app-main-6 /Users/nickc/AndroidStudioProjects/ExpenseTracker/app/src/main/res
-gradleHome-0 /Users/nickc/.gradle

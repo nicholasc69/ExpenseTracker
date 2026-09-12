@@ -1,8 +1,0 @@
-com.spentflow.tracker
-drawable ic_launcher
-drawable ic_launcher_round
-string app_name
-style Theme_ExpenseTracker
-xml backup_rules
-xml data_extraction_rules
-xml file_paths
