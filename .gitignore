@@ -1,5 +1,6 @@
-# Built application files
+# Built application files & packages
 *.apk
+*.apks
 *.aar
 *.ap_
 *.aab
@@ -7,13 +8,14 @@
 # Files for the ART/DALVIK VM
 *.dex
 
-# Java class files
+# Java & Kotlin class files
 *.class
 
-# Generated build directories
+# Generated build directories & caches
 build/
 **/build/
 .gradle/
+.kotlin/
 bin/
 gen/
 out/
@@ -25,12 +27,28 @@ out/
 captures/
 .externalNativeBuild/
 .cxx/
+cmake-build-*/
 local.properties
 
-# Keystore files & credentials
+# Secrets, Keystores & Credentials
+secrets.properties
+signing.properties
+keystore.properties
 *.jks
 *.keystore
+*.key
+*.pem
+*.p12
+*.bks
 google-services.json
+
+# Profiler & Memory dumps
+*.hprof
+
+# Database temporary files
+*.db-journal
+*.db-shm
+*.db-wal
 
 # OS generated files
 .DS_Store
@@ -40,6 +58,10 @@ google-services.json
 .Trashes
 ehthumbs.db
 Thumbs.db
+desktop.ini
+*~
 
-# Log files
+# Log files & reports
 *.log
+reports/
+lint/
