@@ -28,7 +28,7 @@ data class Report(
         get() = expenses.size
 
     val receiptCount: Int
-        get() = expenses.count { !it.receiptUri.isNullOrBlank() }
+        get() = expenses.count { it.receiptUris.isNotEmpty() }
 
     fun toEntity(): ReportEntity {
         return ReportEntity(

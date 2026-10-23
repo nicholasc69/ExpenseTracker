@@ -93,13 +93,13 @@ fun ReportDetailScreen(
     }
 
     var pdfToPreview by remember { mutableStateOf<File?>(null) }
-    var activeReceiptForViewer by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var activeReceiptsForViewer by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
 
-    if (activeReceiptForViewer != null) {
+    if (activeReceiptsForViewer != null) {
         ReceiptViewerDialog(
-            receiptUri = activeReceiptForViewer!!.first,
-            merchantName = activeReceiptForViewer!!.second,
-            onDismiss = { activeReceiptForViewer = null }
+            receiptUris = activeReceiptsForViewer!!.first,
+            merchantName = activeReceiptsForViewer!!.second,
+            onDismiss = { activeReceiptsForViewer = null }
         )
     }
 
@@ -279,7 +279,7 @@ fun ReportDetailScreen(
             }
 
             // Attached Receipts Gallery Section
-            val expensesWithReceipts = report.expenses.filter { !it.receiptUri.isNullOrBlank() }
+            val expensesWithReceipts = report.expenses.filter { it.receiptUris.isNotEmpty() }
             if (expensesWithReceipts.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(12.dp))
@@ -298,17 +298,38 @@ fun ReportDetailScreen(
                             Card(
                                 modifier = Modifier
                                     .size(width = 130.dp, height = 170.dp)
-                                    .clickable { activeReceiptForViewer = Pair(exp.receiptUri!!, exp.merchant) },
+                                    .clickable { activeReceiptsForViewer = Pair(exp.receiptUris, exp.merchant) },
                                 shape = RoundedCornerShape(14.dp),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                             ) {
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     AsyncImage(
-                                        model = exp.receiptUri,
+                                        model = exp.receiptUris.first(),
                                         contentDescription = "Receipt Image",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
+                                    if (exp.receiptUris.size > 1) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .background(
+                                                    color = Color.Black.copy(alpha = 0.75f),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "${exp.receiptUris.size} photos",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = EmeraldPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp
+                                                )
+                                            )
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()

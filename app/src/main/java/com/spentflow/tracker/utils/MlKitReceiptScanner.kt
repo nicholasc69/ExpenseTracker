@@ -17,15 +17,39 @@ object MlKitReceiptScanner {
     suspend fun scanReceiptOnDevice(
         context: Context,
         imageUri: Uri
-    ): OcrScanResult = withContext(Dispatchers.IO) {
-        try {
-            val inputImage = InputImage.fromFilePath(context, imageUri)
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            val result = Tasks.await(recognizer.process(inputImage))
+    ): OcrScanResult = scanReceiptOnDevice(context, listOf(imageUri))
 
-            val rawText = result.text
+    suspend fun scanReceiptOnDevice(
+        context: Context,
+        imageUris: List<Uri>
+    ): OcrScanResult = withContext(Dispatchers.IO) {
+        val savedUris = ReceiptImageStorage.saveReceiptImagesLocally(context, imageUris)
+        if (imageUris.isEmpty()) {
+            return@withContext ReceiptOcrSimulator.scanReceipt(emptyList<String>())
+        }
+
+        try {
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val combinedTextBuilder = StringBuilder()
+
+            for (uri in imageUris) {
+                try {
+                    val inputImage = InputImage.fromFilePath(context, uri)
+                    val result = Tasks.await(recognizer.process(inputImage))
+                    if (result.text.isNotBlank()) {
+                        if (combinedTextBuilder.isNotEmpty()) {
+                            combinedTextBuilder.append("\n")
+                        }
+                        combinedTextBuilder.append(result.text)
+                    }
+                } catch (inner: Exception) {
+                    android.util.Log.w("MlKitReceiptScanner", "Failed to process one receipt image: ${inner.localizedMessage}")
+                }
+            }
+
+            val rawText = combinedTextBuilder.toString()
             if (rawText.isBlank()) {
-                return@withContext ReceiptOcrSimulator.scanReceipt(imageUri.toString())
+                return@withContext ReceiptOcrSimulator.scanReceipt(savedUris)
             }
 
             val lines = rawText.lines().map { it.trim() }.filter { it.isNotBlank() }
@@ -42,8 +66,6 @@ object MlKitReceiptScanner {
             // Heuristic 4: Infer Payment Method
             val paymentMethod = inferPaymentMethod(rawText)
 
-            val savedUri = ReceiptImageStorage.saveReceiptImageLocally(context, imageUri)
-
             OcrScanResult(
                 merchantName = merchant,
                 amount = amount,
@@ -52,12 +74,11 @@ object MlKitReceiptScanner {
                 paymentMethod = paymentMethod,
                 confidenceScore = 0.92f,
                 rawExtractedText = rawText.take(500),
-                receiptUri = savedUri
+                receiptUris = savedUris
             )
         } catch (e: Exception) {
             android.util.Log.w("MlKitReceiptScanner", "ML Kit OCR failed: ${e.localizedMessage}")
-            val savedUri = ReceiptImageStorage.saveReceiptImageLocally(context, imageUri)
-            ReceiptOcrSimulator.scanReceipt(imageUri.toString()).copy(receiptUri = savedUri)
+            ReceiptOcrSimulator.scanReceipt(savedUris)
         }
     }
 

@@ -75,7 +75,15 @@ class BackupManager(
             obj.put("isReimbursable", exp.isReimbursable)
             obj.put("isBusiness", exp.isBusiness)
             obj.put("paymentMethod", exp.paymentMethod)
-            exp.receiptUri?.let { obj.put("receiptUri", it) }
+            exp.receiptUri?.let { raw ->
+                obj.put("receiptUri", raw)
+                val uris = com.spentflow.tracker.data.model.Expense.deserializeReceiptUris(raw)
+                if (uris.isNotEmpty()) {
+                    val urisArray = JSONArray()
+                    uris.forEach { urisArray.put(it) }
+                    obj.put("receiptUris", urisArray)
+                }
+            }
             exp.receiptOcrConfidence?.let { obj.put("receiptOcrConfidence", it) }
             obj.put("isFlagged", exp.isFlagged)
             obj.put("flagReason", exp.flagReason)
@@ -134,6 +142,21 @@ class BackupManager(
             val expensesList = mutableListOf<ExpenseEntity>()
             for (i in 0 until expensesArray.length()) {
                 val obj = expensesArray.getJSONObject(i)
+                val restoredReceiptUri = if (obj.has("receiptUris")) {
+                    val arr = obj.optJSONArray("receiptUris")
+                    val list = mutableListOf<String>()
+                    if (arr != null) {
+                        for (j in 0 until arr.length()) {
+                            val item = arr.optString(j)
+                            if (item.isNotBlank()) list.add(item)
+                        }
+                    }
+                    com.spentflow.tracker.data.model.Expense.serializeReceiptUris(list)
+                } else if (obj.has("receiptUri")) {
+                    obj.optString("receiptUri")
+                } else {
+                    null
+                }
                 expensesList.add(
                     ExpenseEntity(
                         id = obj.optLong("id", 0L),
@@ -148,7 +171,7 @@ class BackupManager(
                         isReimbursable = obj.optBoolean("isReimbursable", true),
                         isBusiness = obj.optBoolean("isBusiness", true),
                         paymentMethod = obj.optString("paymentMethod", "PERSONAL_CASH"),
-                        receiptUri = if (obj.has("receiptUri")) obj.optString("receiptUri") else null,
+                        receiptUri = restoredReceiptUri,
                         receiptOcrConfidence = if (obj.has("receiptOcrConfidence")) obj.optDouble("receiptOcrConfidence").toFloat() else null,
                         isFlagged = obj.optBoolean("isFlagged", false),
                         flagReason = obj.optString("flagReason", "")

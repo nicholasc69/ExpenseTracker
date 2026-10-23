@@ -13,8 +13,11 @@ data class OcrScanResult(
     val paymentMethod: PaymentMethod,
     val confidenceScore: Float, // 0.0 - 1.0 (e.g. 0.97 = 97%)
     val rawExtractedText: String,
-    val receiptUri: String? = null
-)
+    val receiptUris: List<String> = emptyList()
+) {
+    val receiptUri: String?
+        get() = receiptUris.firstOrNull()
+}
 
 object ReceiptOcrSimulator {
 
@@ -76,9 +79,14 @@ object ReceiptOcrSimulator {
     )
 
     suspend fun scanReceipt(imageUri: String? = null): OcrScanResult {
+        val uris = if (!imageUri.isNullOrBlank()) listOf(imageUri) else emptyList()
+        return scanReceipt(uris)
+    }
+
+    suspend fun scanReceipt(imageUris: List<String>): OcrScanResult {
         // Simulate OCR parsing delay (1.2 seconds)
         delay(1200)
         val base = sampleReceipts[Random.nextInt(sampleReceipts.size)]
-        return if (!imageUri.isNullOrBlank()) base.copy(receiptUri = imageUri) else base
+        return if (imageUris.isNotEmpty()) base.copy(receiptUris = imageUris) else base
     }
 }

@@ -1,6 +1,10 @@
 package com.spentflow.tracker.ui.screens.expenses
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,59 +19,75 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
-import com.spentflow.tracker.ui.theme.CoralWarning
-import com.spentflow.tracker.ui.theme.EmeraldPrimary
-import com.spentflow.tracker.utils.DateUtils
-import com.spentflow.tracker.utils.OcrScanResult
-
+import com.spentflow.tracker.ui.components.ReceiptViewerDialog
 import com.spentflow.tracker.ui.components.ReportSelector
 import com.spentflow.tracker.ui.components.TripSelector
 import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
-import androidx.compose.runtime.collectAsState
+import com.spentflow.tracker.ui.theme.CoralWarning
+import com.spentflow.tracker.ui.theme.EmeraldPrimary
+import com.spentflow.tracker.utils.DateUtils
+import com.spentflow.tracker.utils.OcrScanResult
+import com.spentflow.tracker.utils.ReceiptImageStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -81,6 +101,9 @@ fun AddEditExpenseScreen(
     reportViewModel: ReportViewModel? = null,
     onNavigateBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var merchant by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var currencyCode by remember { mutableStateOf("USD") }
@@ -92,10 +115,50 @@ fun AddEditExpenseScreen(
     var isReimbursable by remember { mutableStateOf(true) }
     var isBusiness by remember { mutableStateOf(true) }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.PERSONAL_CASH) }
-    var receiptUri by remember { mutableStateOf<String?>(null) }
+    var receiptUris by remember { mutableStateOf<List<String>>(emptyList()) }
     var ocrConfidence by remember { mutableStateOf<Float?>(null) }
 
     var showScannerModal by remember { mutableStateOf(false) }
+    var viewerInitialIndex by remember { mutableStateOf<Int?>(null) }
+    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = tempCameraUri
+        if (success && capturedUri != null) {
+            scope.launch {
+                val savedUri = withContext(Dispatchers.IO) {
+                    ReceiptImageStorage.saveReceiptImageLocally(context, capturedUri)
+                }
+                receiptUris = (receiptUris + savedUri).distinct()
+            }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val savedUris = withContext(Dispatchers.IO) {
+                    ReceiptImageStorage.saveReceiptImagesLocally(context, uris)
+                }
+                receiptUris = (receiptUris + savedUris).distinct()
+            }
+        }
+    }
+
+    fun launchDirectCamera() {
+        val tempFile = File.createTempFile("receipt_capture_", ".jpg", context.cacheDir)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            tempFile
+        )
+        tempCameraUri = uri
+        cameraLauncher.launch(uri)
+    }
 
     val tripsUiState = tripViewModel?.uiState?.collectAsState()
     val reportsUiState = reportViewModel?.uiState?.collectAsState()
@@ -115,7 +178,7 @@ fun AddEditExpenseScreen(
                 isReimbursable = existing.isReimbursable
                 isBusiness = existing.isBusiness
                 paymentMethod = existing.paymentMethod
-                receiptUri = existing.receiptUri
+                receiptUris = existing.receiptUris
                 ocrConfidence = existing.receiptOcrConfidence
             }
         } else if (prefilledOcrResult != null) {
@@ -125,7 +188,7 @@ fun AddEditExpenseScreen(
             category = prefilledOcrResult.category
             paymentMethod = prefilledOcrResult.paymentMethod
             ocrConfidence = prefilledOcrResult.confidenceScore
-            receiptUri = prefilledOcrResult.receiptUri
+            receiptUris = prefilledOcrResult.receiptUris
         }
     }
 
@@ -149,13 +212,22 @@ fun AddEditExpenseScreen(
                 category = result.category
                 paymentMethod = result.paymentMethod
                 ocrConfidence = result.confidenceScore
-                receiptUri = result.receiptUri
+                receiptUris = (receiptUris + result.receiptUris).distinct()
             }
         )
     }
 
+    if (viewerInitialIndex != null && receiptUris.isNotEmpty()) {
+        ReceiptViewerDialog(
+            receiptUris = receiptUris,
+            initialIndex = viewerInitialIndex!!,
+            merchantName = merchant.ifBlank { "Receipt Photos" },
+            onDismiss = { viewerInitialIndex = null }
+        )
+    }
+
     val amountDouble = amountText.toDoubleOrNull() ?: 0.0
-    val showPolicyWarning = amountDouble > 150.0 && receiptUri.isNullOrBlank()
+    val showPolicyWarning = amountDouble > 150.0 && receiptUris.isEmpty()
 
     Scaffold(
         topBar = {
@@ -223,10 +295,148 @@ fun AddEditExpenseScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "Auto-extract merchant, total, date & category with AI",
+                            text = "Auto-extract merchant, total, date & category (supports front & back)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Receipt Photos Section (Multi-photo capture, preview & management)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (receiptUris.isEmpty()) "Receipt Photos" else "Receipt Photos (${receiptUris.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = if (receiptUris.isEmpty()) {
+                                    "Attach front & back or multiple receipt pages"
+                                } else {
+                                    "Tap a photo to view full screen"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { launchDirectCamera() },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = "Take Photo",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (receiptUris.size == 1) "Add Back" else "Camera",
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { galleryLauncher.launch("image/*") },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoLibrary,
+                                    contentDescription = "Choose from Gallery",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = "Gallery", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    if (receiptUris.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(receiptUris) { index, uri ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 96.dp, height = 120.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { viewerInitialIndex = index }
+                                ) {
+                                    AsyncImage(
+                                        model = uri,
+                                        contentDescription = "Receipt Photo ${index + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+
+                                    // Page label badge
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.Black.copy(alpha = 0.75f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        val pageLabel = when {
+                                            receiptUris.size == 2 && index == 0 -> "Front"
+                                            receiptUris.size == 2 && index == 1 -> "Back"
+                                            else -> "#${index + 1}"
+                                        }
+                                        Text(
+                                            text = pageLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp
+                                            )
+                                        )
+                                    }
+
+                                    // Delete photo button
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(CoralWarning)
+                                            .clickable {
+                                                receiptUris = receiptUris.toMutableList().also { it.removeAt(index) }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Remove Photo",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -438,7 +648,7 @@ fun AddEditExpenseScreen(
                             isReimbursable = isReimbursable,
                             isBusiness = isBusiness,
                             paymentMethod = paymentMethod,
-                            receiptUri = receiptUri,
+                            receiptUris = receiptUris,
                             ocrConfidence = ocrConfidence,
                             onComplete = { onNavigateBack() }
                         )

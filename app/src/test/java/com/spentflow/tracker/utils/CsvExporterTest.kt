@@ -42,4 +42,29 @@ class CsvExporterTest {
         assertTrue("Merchant should be sanitized", csvContent.contains("'@MaliciousMerchant"))
         assertTrue("Notes should be sanitized", csvContent.contains("'=SUM(1+1)"))
     }
+
+    @Test
+    fun testCsvExportWithMultipleReceiptPhotos() {
+        val multiPhotoExpense = Expense(
+            id = 2L,
+            amount = 180.0,
+            currency = "USD",
+            merchant = "Hilton Garden Inn",
+            category = ExpenseCategory.LODGING,
+            paymentMethod = PaymentMethod.CORPORATE_CARD,
+            date = System.currentTimeMillis(),
+            receiptUris = listOf("file:///receipt_front.jpg", "file:///receipt_back.jpg")
+        )
+
+        val report = Report(
+            id = 102L,
+            title = "Trip Report",
+            currency = "USD",
+            expenses = listOf(multiPhotoExpense)
+        )
+
+        val csvContent = CsvExporter.generateCsvContent(report, listOf(multiPhotoExpense))
+        assertTrue("CSV should mark Receipt Attached as Yes when multiple photos exist", csvContent.contains(",Yes\n"))
+        assertTrue("Report receiptCount should count expense with multiple photos", report.receiptCount == 1)
+    }
 }

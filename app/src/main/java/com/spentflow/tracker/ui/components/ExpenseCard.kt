@@ -70,13 +70,23 @@ fun ExpenseCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                if (!expense.receiptUri.isNullOrEmpty()) {
+                if (expense.receiptUris.isNotEmpty()) {
                     Icon(
                         imageVector = Icons.Default.AttachFile,
                         contentDescription = "Receipt Attached",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (expense.receiptUris.size > 1) 16.dp else 22.dp)
                     )
+                    if (expense.receiptUris.size > 1) {
+                        Text(
+                            text = "${expense.receiptUris.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 } else {
                     Text(
                         text = expense.merchant.take(1).uppercase(),

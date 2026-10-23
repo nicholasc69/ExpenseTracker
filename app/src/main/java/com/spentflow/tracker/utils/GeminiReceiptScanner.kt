@@ -19,14 +19,18 @@ object GeminiReceiptScanner {
         context: Context,
         imageUri: Uri,
         apiKey: String? = null
+    ): OcrScanResult = scanReceiptWithGemini(context, listOf(imageUri), apiKey)
+
+    suspend fun scanReceiptWithGemini(
+        context: Context,
+        imageUris: List<Uri>,
+        apiKey: String? = null
     ): OcrScanResult = withContext(Dispatchers.IO) {
         val effectiveKey = apiKey?.trim() ?: ""
 
-        val bitmap = loadBitmapFromUri(context, imageUri)
-            ?: return@withContext MlKitReceiptScanner.scanReceiptOnDevice(context, imageUri)
-
-        if (effectiveKey.isBlank()) {
-            return@withContext MlKitReceiptScanner.scanReceiptOnDevice(context, imageUri)
+        val bitmaps = imageUris.mapNotNull { loadBitmapFromUri(context, it) }
+        if (bitmaps.isEmpty() || effectiveKey.isBlank()) {
+            return@withContext MlKitReceiptScanner.scanReceiptOnDevice(context, imageUris)
         }
 
         try {
@@ -36,8 +40,9 @@ object GeminiReceiptScanner {
             )
 
             val prompt = """
-                Analyze this image of a receipt or invoice carefully.
-                Extract and return ONLY a valid JSON object with no markdown codeblocks surrounding it.
+                Analyze the provided image(s) of a receipt or invoice carefully.
+                Note: Multiple images may represent different pages or sides (e.g., front and back) of the same receipt.
+                Combine the information across all images and extract ONLY a valid JSON object with no markdown codeblocks surrounding it.
                 Format:
                 {
                   "merchantName": "Store/Vendor Name",
@@ -54,7 +59,7 @@ object GeminiReceiptScanner {
             """.trimIndent()
 
             val inputContent = content {
-                image(bitmap)
+                bitmaps.forEach { bmp -> image(bmp) }
                 text(prompt)
             }
 
@@ -88,7 +93,7 @@ object GeminiReceiptScanner {
                 PaymentMethod.PERSONAL_CARD
             }
 
-            val savedUri = ReceiptImageStorage.saveReceiptImageLocally(context, imageUri)
+            val savedUris = ReceiptImageStorage.saveReceiptImagesLocally(context, imageUris)
 
             OcrScanResult(
                 merchantName = merchant,
@@ -98,11 +103,11 @@ object GeminiReceiptScanner {
                 paymentMethod = paymentMethod,
                 confidenceScore = confidence,
                 rawExtractedText = rawText,
-                receiptUri = savedUri
+                receiptUris = savedUris
             )
         } catch (e: Exception) {
             android.util.Log.w("GeminiReceiptScanner", "Gemini OCR scan failed: ${e.localizedMessage}")
-            MlKitReceiptScanner.scanReceiptOnDevice(context, imageUri)
+            MlKitReceiptScanner.scanReceiptOnDevice(context, imageUris)
         }
     }
 

@@ -94,12 +94,13 @@ class ExpenseViewModel(
         isReimbursable: Boolean,
         isBusiness: Boolean,
         paymentMethod: PaymentMethod,
-        receiptUri: String?,
+        receiptUris: List<String> = emptyList(),
         ocrConfidence: Float? = null,
         onComplete: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val isFlagged = amount > 150.0 && receiptUri.isNullOrBlank()
+            val cleanedUris = receiptUris.filter { it.isNotBlank() }
+            val isFlagged = amount > 150.0 && cleanedUris.isEmpty()
             val flagReason = if (isFlagged) "Receipt required for expenses over \$150.00" else ""
 
             val expense = Expense(
@@ -115,7 +116,7 @@ class ExpenseViewModel(
                 isReimbursable = isReimbursable,
                 isBusiness = isBusiness,
                 paymentMethod = paymentMethod,
-                receiptUri = receiptUri,
+                receiptUris = cleanedUris,
                 receiptOcrConfidence = ocrConfidence,
                 isFlagged = isFlagged,
                 flagReason = flagReason

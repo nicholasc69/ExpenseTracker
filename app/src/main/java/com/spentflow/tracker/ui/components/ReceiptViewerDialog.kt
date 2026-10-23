@@ -1,6 +1,8 @@
 package com.spentflow.tracker.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,9 +12,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -22,8 +32,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.spentflow.tracker.ui.theme.EmeraldPrimary
+import kotlinx.coroutines.launch
 
 @Composable
 fun ReceiptViewerDialog(
@@ -38,6 +52,27 @@ fun ReceiptViewerDialog(
     merchantName: String = "Receipt Image",
     onDismiss: () -> Unit
 ) {
+    ReceiptViewerDialog(
+        receiptUris = listOf(receiptUri),
+        initialIndex = 0,
+        merchantName = merchantName,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun ReceiptViewerDialog(
+    receiptUris: List<String>,
+    initialIndex: Int = 0,
+    merchantName: String = "Receipt Image",
+    onDismiss: () -> Unit
+) {
+    if (receiptUris.isEmpty()) return
+
+    val safeInitial = initialIndex.coerceIn(0, receiptUris.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeInitial) { receiptUris.size }
+    val scope = rememberCoroutineScope()
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -56,17 +91,25 @@ fun ReceiptViewerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = merchantName,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = merchantName,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White)
+                        )
+                        if (receiptUris.size > 1) {
+                            Text(
+                                text = "Photo ${pagerState.currentPage + 1} of ${receiptUris.size}",
+                                style = MaterialTheme.typography.labelMedium.copy(color = EmeraldPrimary)
+                            )
+                        }
+                    }
 
                     IconButton(onClick = onDismiss) {
                         Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
                     }
                 }
 
-                // Receipt Full Image View
+                // Receipt Full Image Pager View
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -74,17 +117,97 @@ fun ReceiptViewerDialog(
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.DarkGray),
+                    HorizontalPager(
+                        state = pagerState,
                         modifier = Modifier.fillMaxSize()
-                    ) {
-                        AsyncImage(
-                            model = receiptUri,
-                            contentDescription = "Full Receipt Photo",
-                            contentScale = ContentScale.Fit,
+                    ) { page ->
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.DarkGray),
                             modifier = Modifier.fillMaxSize()
-                        )
+                        ) {
+                            AsyncImage(
+                                model = receiptUris[page],
+                                contentDescription = "Full Receipt Photo ${page + 1}",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    if (receiptUris.size > 1) {
+                        if (pagerState.currentPage > 0) {
+                            IconButton(
+                                onClick = {
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(start = 8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronLeft,
+                                    contentDescription = "Previous Photo",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+
+                        if (pagerState.currentPage < receiptUris.lastIndex) {
+                            IconButton(
+                                onClick = {
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "Next Photo",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Thumbnail Strip for Multi-Photo Receipts
+                if (receiptUris.size > 1) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.85f))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                    ) {
+                        itemsIndexed(receiptUris) { index, uri ->
+                            val isSelected = index == pagerState.currentPage
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) EmeraldPrimary else Color.Gray,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        scope.launch { pagerState.animateScrollToPage(index) }
+                                    }
+                            ) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = "Thumbnail ${index + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
                     }
                 }
             }

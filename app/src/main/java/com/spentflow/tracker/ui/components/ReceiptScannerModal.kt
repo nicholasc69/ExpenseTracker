@@ -1,6 +1,5 @@
 package com.spentflow.tracker.ui.components
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,17 +24,21 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +47,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -51,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,17 +67,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.GeminiReceiptScanner
 import com.spentflow.tracker.utils.OcrScanResult
-import com.spentflow.tracker.utils.ReceiptOcrSimulator
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -84,7 +90,8 @@ fun ReceiptScannerModal(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedPreviewIndex by remember { mutableIntStateOf(0) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     var isScanning by remember { mutableStateOf(false) }
@@ -103,15 +110,15 @@ fun ReceiptScannerModal(
         label = "scan_line_offset"
     )
 
-    fun startScanning(uri: Uri) {
-        selectedImageUri = uri
+    fun startScanning(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         isScanning = true
         scanResult = null
 
         scope.launch {
             val result = GeminiReceiptScanner.scanReceiptWithGemini(
                 context = context,
-                imageUri = uri,
+                imageUris = uris,
                 apiKey = apiKey
             )
             scanResult = result
@@ -123,15 +130,21 @@ fun ReceiptScannerModal(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         if (success && tempCameraUri != null) {
-            startScanning(tempCameraUri!!)
+            val updated = selectedImageUris + tempCameraUri!!
+            selectedImageUris = updated
+            selectedPreviewIndex = updated.lastIndex
+            scanResult = null
         }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            startScanning(uri)
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val updated = (selectedImageUris + uris).distinct()
+            selectedImageUris = updated
+            selectedPreviewIndex = updated.lastIndex.coerceAtLeast(0)
+            scanResult = null
         }
     }
 
@@ -216,6 +229,8 @@ fun ReceiptScannerModal(
                 }
 
                 // Main Viewfinder Frame & Preview
+                val activePreviewUri = selectedImageUris.getOrNull(selectedPreviewIndex.coerceIn(0, (selectedImageUris.size - 1).coerceAtLeast(0)))
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -225,16 +240,39 @@ fun ReceiptScannerModal(
                         .clip(RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (selectedImageUri != null) {
+                    if (activePreviewUri != null) {
                         AsyncImage(
-                            model = selectedImageUri,
+                            model = activePreviewUri,
                             contentDescription = "Receipt Image",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit
                         )
+
+                        // Page badge in top-right corner of preview
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.Black.copy(alpha = 0.75f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            val sideLabel = when {
+                                selectedImageUris.size == 2 && selectedPreviewIndex == 0 -> "Front (1/2)"
+                                selectedImageUris.size == 2 && selectedPreviewIndex == 1 -> "Back (2/2)"
+                                else -> "Photo ${selectedPreviewIndex + 1} of ${selectedImageUris.size}"
+                            }
+                            Text(
+                                text = sideLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = EmeraldPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
                     }
 
-                    if (selectedImageUri == null && !isScanning && scanResult == null) {
+                    if (selectedImageUris.isEmpty() && !isScanning && scanResult == null) {
                         // Initial State: Pick Source Buttons
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -257,9 +295,10 @@ fun ReceiptScannerModal(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Extracts merchant, amount, category & items automatically",
+                                text = "Take multiple photos (e.g. front & back) for a single receipt entry",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.LightGray
+                                color = Color.LightGray,
+                                textAlign = TextAlign.Center
                             )
 
                             Spacer(modifier = Modifier.height(24.dp))
@@ -296,7 +335,11 @@ fun ReceiptScannerModal(
                                 CircularProgressIndicator(color = EmeraldPrimary, strokeWidth = 3.dp)
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Text(
-                                    text = "Analyzing receipt with Gemini AI...",
+                                    text = if (selectedImageUris.size > 1) {
+                                        "Analyzing ${selectedImageUris.size} receipt photos with Gemini AI..."
+                                    } else {
+                                        "Analyzing receipt with Gemini AI..."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White
                                 )
@@ -340,7 +383,7 @@ fun ReceiptScannerModal(
                                     )
                                 )
                                 Text(
-                                    text = "Confidence: ${(result.confidenceScore * 100).toInt()}%",
+                                    text = "Confidence: ${(result.confidenceScore * 100).toInt()}% • ${result.receiptUris.size} photo(s) attached",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = EmeraldPrimary
                                 )
@@ -390,6 +433,130 @@ fun ReceiptScannerModal(
                     }
                 }
 
+                // Queued Photos Strip + Add More Controls (when photos are selected and not actively scanning)
+                if (selectedImageUris.isNotEmpty() && !isScanning) {
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Receipt Photos (${selectedImageUris.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { launchCamera() },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = "Add Camera Photo",
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (selectedImageUris.size == 1) "Add Back / Page" else "Camera",
+                                    color = EmeraldPrimary,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { galleryLauncher.launch("image/*") },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoLibrary,
+                                    contentDescription = "Add Gallery Photo",
+                                    tint = Color.LightGray,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = "Gallery", color = Color.LightGray, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        itemsIndexed(selectedImageUris) { index, uri ->
+                            val isSelected = index == selectedPreviewIndex
+                            Box(
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) EmeraldPrimary else Color.Gray.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { selectedPreviewIndex = index }
+                            ) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = "Page ${index + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                // Page number label
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.Black.copy(alpha = 0.75f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "#${index + 1}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = Color.White,
+                                            fontSize = 10.sp
+                                        )
+                                    )
+                                }
+
+                                // Remove photo button
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(3.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(CoralWarning)
+                                        .clickable {
+                                            val updated = selectedImageUris.toMutableList().also { it.removeAt(index) }
+                                            selectedImageUris = updated
+                                            selectedPreviewIndex = selectedPreviewIndex.coerceAtMost((updated.size - 1).coerceAtLeast(0))
+                                            scanResult = null
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove Photo",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Actions Footer
@@ -405,12 +572,13 @@ fun ReceiptScannerModal(
                             Text(text = if (showApiKeyInput) "Hide Key" else "API Key", color = Color.LightGray, fontSize = 12.sp)
                         }
 
-                        if (selectedImageUri != null) {
+                        if (selectedImageUris.isNotEmpty() && !isScanning) {
                             TextButton(onClick = {
-                                selectedImageUri = null
+                                selectedImageUris = emptyList()
+                                selectedPreviewIndex = 0
                                 scanResult = null
                             }) {
-                                Text(text = "Retake", color = Color.LightGray, fontSize = 12.sp)
+                                Text(text = "Clear All", color = Color.LightGray, fontSize = 12.sp)
                             }
                         }
                     }
@@ -423,6 +591,25 @@ fun ReceiptScannerModal(
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                         ) {
                             Text(text = "Auto-Fill Expense", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    } else if (selectedImageUris.isNotEmpty() && !isScanning) {
+                        Button(
+                            onClick = { startScanning(selectedImageUris) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color.Black,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val label = if (selectedImageUris.size == 1) {
+                                "Scan Receipt"
+                            } else {
+                                "Scan ${selectedImageUris.size} Photos"
+                            }
+                            Text(text = label, color = Color.Black, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

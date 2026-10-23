@@ -30,7 +30,7 @@ object CsvExporter {
             sb.append("${if (expense.isBusiness) "Yes" else "No"},")
             sb.append("\"${escapeCsv(expense.paymentMethod.label)}\",")
             sb.append("\"${escapeCsv(expense.notes)}\",")
-            sb.append("${if (!expense.receiptUri.isNullOrEmpty()) "Yes" else "No"}\n")
+            sb.append("${if (expense.receiptUris.isNotEmpty()) "Yes" else "No"}\n")
         }
 
         val total = report.totalAmount
