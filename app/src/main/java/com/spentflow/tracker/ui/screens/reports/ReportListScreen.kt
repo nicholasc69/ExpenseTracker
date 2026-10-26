@@ -3,6 +3,7 @@ package com.spentflow.tracker.ui.screens.reports
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,9 +16,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.spentflow.tracker.data.model.ReportStatus
 import com.spentflow.tracker.ui.components.ReportCard
 
 @Composable
@@ -58,16 +61,41 @@ fun ReportListScreen(
         ) {
             Spacer(modifier = Modifier.height(16.dp))
 
-            Text(
-                text = "Expense Reports",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Expense Reports",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                )
+
+                IconButton(onClick = { viewModel.toggleCompactLayout() }) {
+                    Icon(
+                        imageVector = if (uiState.isCompactLayout) Icons.Default.ViewAgenda else Icons.Default.ViewHeadline,
+                        contentDescription = if (uiState.isCompactLayout) "Switch to Detailed Cards" else "Switch to Compact Cards",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(ReportSortMode.entries) { mode ->
+                    FilterChip(
+                        selected = uiState.sortMode == mode,
+                        onClick = { viewModel.setSortMode(mode) },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
-
-
-
-            Spacer(modifier = Modifier.height(16.dp))
 
             if (uiState.filteredReports.isEmpty()) {
                 Box(
@@ -99,6 +127,7 @@ fun ReportListScreen(
                     items(uiState.filteredReports) { report ->
                         ReportCard(
                             report = report,
+                            isCompact = uiState.isCompactLayout,
                             onClick = { onNavigateToReportDetail(report.id) }
                         )
                     }

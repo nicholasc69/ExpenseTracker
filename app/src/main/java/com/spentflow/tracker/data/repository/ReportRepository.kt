@@ -31,12 +31,21 @@ class ReportRepository(
         return allReports.map { reports -> reports.find { it.id == id } }
     }
 
-    suspend fun createReport(title: String, description: String, currency: String = "USD", initialExpenseIds: List<Long> = emptyList()): Long {
+    suspend fun createReport(
+        title: String,
+        description: String,
+        currency: String = "USD",
+        initialExpenseIds: List<Long> = emptyList(),
+        submitterName: String? = null
+    ): Long {
+        val defaultSubmitter = submitterName?.takeIf { it.isNotBlank() }
+            ?: com.spentflow.tracker.data.model.ReportSettingsStore.settingsFlow.value.submitterName
         val reportId = reportDao.insertReport(
             Report(
                 title = title,
                 description = description,
                 currency = currency,
+                submitterName = defaultSubmitter,
                 status = ReportStatus.SAVED,
                 createdAt = System.currentTimeMillis()
             ).toEntity()

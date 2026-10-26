@@ -2,6 +2,7 @@ package com.spentflow.tracker
 
 import android.app.Application
 import com.spentflow.tracker.data.local.AppDatabase
+import com.spentflow.tracker.data.model.ReportSettingsStore
 import com.spentflow.tracker.data.repository.ExpenseRepository
 import com.spentflow.tracker.data.repository.ReportRepository
 import com.spentflow.tracker.data.repository.TripRepository
@@ -17,5 +18,6 @@ class ExpenseTrackerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ReportSettingsStore.load(this)
     }
 }

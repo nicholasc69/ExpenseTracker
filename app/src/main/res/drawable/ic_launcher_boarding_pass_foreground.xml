@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Concept 2 "Boarding Pass + Paper Plane" — foreground (also used as themed monochrome layer).
+     Simplified vs. the mock-up (no stray dots / dashed loop) so it stays legible at 48dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Ticket with side notches; perforation + text lines cut out (evenOdd) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M30,42H58V53A3,3 0,0 0,58 59V70H30V59A3,3 0,0 0,30 53Z
+            M38.7,45h1.6v3h-1.6z
+            M38.7,51h1.6v3h-1.6z
+            M38.7,57h1.6v3h-1.6z
+            M38.7,63h1.6v3h-1.6z
+            M44,48h10v2.5h-10z
+            M44,54h10v2.5h-10z
+            M44,60h6v2.5h-6z" />
+    <!-- Flight trail dots -->
+    <path
+        android:fillColor="#FF00D46A"
+        android:pathData="M47,37m-1.4,0a1.4,1.4 0,1 0,2.8 0a1.4,1.4 0,1 0,-2.8 0
+            M51.5,35m-1.4,0a1.4,1.4 0,1 0,2.8 0a1.4,1.4 0,1 0,-2.8 0
+            M56,35.5m-1.4,0a1.4,1.4 0,1 0,2.8 0a1.4,1.4 0,1 0,-2.8 0" />
+    <!-- Paper plane: upper wing -->
+    <path
+        android:fillColor="#FF00D46A"
+        android:pathData="M76,33L57,40L64,43.5Z" />
+    <!-- Paper plane: lower body (darker fold) -->
+    <path
+        android:fillColor="#FF00964B"
+        android:pathData="M76,33L64,43.5L67,50Z" />
+</vector>

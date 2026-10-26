@@ -13,9 +13,9 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher_flow_receipt"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher_flow_receipt_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.ExpenseTracker"
         tools:targetApi="36">
@@ -25,12 +25,51 @@
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.ExpenseTracker"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Launcher icon variants. Exactly one alias should be enabled at a time.
+             Switch at runtime with PackageManager.setComponentEnabledSetting(). -->
+        <activity-alias
+            android:name=".LauncherFlowReceipt"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_flow_receipt"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_flow_receipt_round"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherBoardingPass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_boarding_pass"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_boarding_pass_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSFlow"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sflow"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_sflow_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

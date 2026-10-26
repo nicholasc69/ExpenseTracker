@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Concept 1 "Flowing Receipt" — foreground (also used as themed monochrome layer).
+     All shapes stay inside the 66dp adaptive-icon safe zone (centre 54,54, radius 33). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Nudge the whole composition so its visual centre sits on the icon centre -->
+    <group
+        android:translateX="1"
+        android:translateY="3">
+    <!-- Receipt with zig-zag torn bottom; text lines are cut out (evenOdd) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M32,34H52V68L49.5,65L47,68L44.5,65L42,68L39.5,65L37,68L34.5,65L32,68Z
+            M36,40h12v2.5h-12z
+            M36,46h12v2.5h-12z
+            M36,52h8v2.5h-8z" />
+    <!-- Flowing swoosh leaving the receipt -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M52,58C58,58 58,50 63,50C67,50 68,46 71,42" />
+    <!-- Arrow head -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M75.3,35.8L74.5,45.2L66.5,39.2Z" />
+    </group>
+</vector>
