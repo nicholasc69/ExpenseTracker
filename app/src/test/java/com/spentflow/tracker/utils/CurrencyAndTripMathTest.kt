@@ -1,0 +1,104 @@
+package com.spentflow.tracker.utils
+
+import com.spentflow.tracker.data.model.CurrencyData
+import com.spentflow.tracker.data.model.Expense
+import com.spentflow.tracker.data.model.Trip
+import com.spentflow.tracker.data.model.TripStatus
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CurrencyAndTripMathTest {
+
+    @After
+    fun tearDown() {
+        ExchangeRateApi.clearMemoryRatesForTest()
+    }
+
+    @Test
+    fun testTripTotalSpentDoesNotMisapplyCustomExchangeRateToOtherCurrencies() {
+        val trip = Trip(
+            id = 1L,
+            destination = "Paris, France",
+            startDate = 1_000L,
+            endDate = 2_000L,
+            currency = "EUR",
+            customExchangeRate = 1.10, // 1 EUR = 1.10 USD
+            customExchangeRateHomeCurrency = "USD",
+            expenses = listOf(
+                Expense(id = 1L, merchant = "Sushi", amount = 15240.0, currency = "JPY"), // ~100 USD -> ~92 EUR
+                Expense(id = 2L, merchant = "Hotel", amount = 100.0, currency = "EUR")
+            )
+        )
+
+        // Previously 15240 JPY * 1.10 = 16764 EUR (corrupted!). Now ~92 + 100 = ~192 EUR.
+        assertTrue("Trip total in EUR should be ~192, was ${trip.totalSpent}", trip.totalSpent in 185.0..200.0)
+        // Home currency USD: ~192 EUR * 1.10 = ~211.20 USD
+        val homeTotal = trip.totalSpentInHomeCurrency("USD")
+        assertTrue("Home total in USD should be ~211.20, was $homeTotal", homeTotal in 205.0..220.0)
+    }
+
+    @Test
+    fun testTripCustomExchangeRateIgnoredWhenHomeCurrencyChanges() {
+        val trip = Trip(
+            id = 2L,
+            destination = "Paris, France",
+            startDate = 1_000L,
+            endDate = 2_000L,
+            currency = "EUR",
+            customExchangeRate = 1.10, // entered when home was USD
+            customExchangeRateHomeCurrency = "USD",
+            expenses = listOf(
+                Expense(id = 1L, merchant = "Bistro", amount = 100.0, currency = "EUR")
+            )
+        )
+
+        // When user switches home currency to JPY, 100 EUR should NOT be 110 JPY!
+        val totalInJpy = trip.totalSpentInHomeCurrency("JPY")
+        assertTrue("100 EUR in JPY should be > 10,000 JPY, was $totalInJpy", totalInJpy > 10_000.0)
+    }
+
+    @Test
+    fun testAllCityAutocompleteCurrenciesExistInCurrencyData() {
+        val requiredCodes = listOf("HKD", "AED", "SEK", "NOK", "DKK", "KRW", "CNY", "BRL", "MXN", "NZD")
+        requiredCodes.forEach { code ->
+            assertNotNull("Missing fallback rate for $code", CurrencyData.findCurrency(code))
+        }
+
+        // 10,000 KRW should convert to roughly $7 USD, NOT $10,000 USD
+        val usd = CurrencyUtils.convertCurrency(10_000.0, "KRW", "USD")
+        assertTrue("10,000 KRW should be < $20 USD, was $usd", usd in 5.0..15.0)
+    }
+
+    @Test
+    fun testLiveInMemoryRatesTakePrecedenceWithoutContext() {
+        ExchangeRateApi.setMemoryRatesForTest(mapOf("USD" to 1.0, "EUR" to 0.50))
+        val converted = CurrencyUtils.convertCurrency(100.0, "USD", "EUR")
+        assertEquals(50.0, converted, 0.001)
+    }
+
+    @Test
+    fun testNonFiniteAmountsAndTripActiveStatus() {
+        assertEquals(0.0, CurrencyUtils.convertCurrency(Double.NaN, "USD", "EUR"), 0.0)
+        assertEquals(0.0, CurrencyUtils.convertCurrency(Double.POSITIVE_INFINITY, "USD", "EUR"), 0.0)
+
+        val now = System.currentTimeMillis()
+        val completedWithinRange = Trip(
+            destination = "London",
+            startDate = now - 10_000L,
+            endDate = now + 10_000L,
+            status = TripStatus.COMPLETED
+        )
+        val expiredActive = Trip(
+            destination = "Tokyo",
+            startDate = now - 20_000L,
+            endDate = now - 10_000L,
+            status = TripStatus.ACTIVE
+        )
+        assertFalse(completedWithinRange.isCurrentlyActive)
+        assertFalse(expiredActive.isCurrentlyActive)
+    }
+}

@@ -1,12 +1,11 @@
 package com.spentflow.tracker.ui.screens.trips
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -18,11 +17,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
@@ -34,7 +34,11 @@ fun EditTripExchangeRateDialog(
     onDismiss: () -> Unit,
     onSaveRate: (Double?) -> Unit
 ) {
-    var rateText by remember { mutableStateOf(currentRate?.toString() ?: "") }
+    var rateText by rememberSaveable { mutableStateOf(currentRate?.toString() ?: "") }
+    val trimmed = rateText.trim()
+    val parsed = if (trimmed.isEmpty()) null else trimmed.toDoubleOrNull()
+    val isValid = trimmed.isEmpty() || (parsed != null && parsed.isFinite() && parsed > 0.0 && parsed < 1_000_000.0)
+    val isError = trimmed.isNotEmpty() && !isValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -59,6 +63,11 @@ fun EditTripExchangeRateDialog(
                     onValueChange = { rateText = it },
                     label = { Text("Rate (1 $tripCurrency = X $homeCurrency)") },
                     placeholder = { Text("e.g. 1.08") },
+                    isError = isError,
+                    supportingText = if (isError) {
+                        { Text("Enter a valid positive number or leave blank for live rate") }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true
@@ -79,9 +88,11 @@ fun EditTripExchangeRateDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val rate = rateText.toDoubleOrNull()
-                    onSaveRate(rate)
+                    if (isValid) {
+                        onSaveRate(parsed)
+                    }
                 },
+                enabled = isValid,
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
             ) {
                 Text("Save Rate", color = Color.Black, fontWeight = FontWeight.Bold)

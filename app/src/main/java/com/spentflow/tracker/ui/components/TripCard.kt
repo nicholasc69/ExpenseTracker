@@ -44,8 +44,8 @@ import com.spentflow.tracker.utils.DateUtils
 fun TripCard(
     trip: Trip,
     onClick: () -> Unit,
-    homeCurrency: String = "USD",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    homeCurrency: String = "USD"
 ) {
     Card(
         modifier = modifier

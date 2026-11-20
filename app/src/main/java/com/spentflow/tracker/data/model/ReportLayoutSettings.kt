@@ -1,6 +1,7 @@
 package com.spentflow.tracker.data.model
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,9 +27,9 @@ enum class PdfOrientation(val label: String) {
 }
 
 enum class PdfGroupingMode(val label: String) {
-    CHRONOLOGICAL("Chronological (Date)"),
-    CATEGORY("By Category + Subtotals"),
-    PAYMENT_METHOD("By Payment Method + Subtotals");
+    CHRONOLOGICAL("Chronological"),
+    CATEGORY("Group by Category"),
+    PAYMENT_METHOD("Group by Payment");
 
     companion object {
         fun fromString(value: String?): PdfGroupingMode =
@@ -37,10 +38,10 @@ enum class PdfGroupingMode(val label: String) {
 }
 
 enum class ReceiptAppendixLayout(val label: String, val itemsPerPage: Int) {
-    TWO_PER_PAGE("Standard (2 per page)", 2),
-    FOUR_GRID("Compact Grid (4 per page)", 4),
-    ONE_FULL_PAGE("Full Page (1 per page)", 1),
-    NONE("Summary Only (No Receipts)", 0);
+    ONE_FULL_PAGE("1 / Page", 1),
+    TWO_PER_PAGE("2 / Page", 2),
+    FOUR_GRID("4 Grid", 4),
+    NONE("No Receipts", 0);
 
     companion object {
         fun fromString(value: String?): ReceiptAppendixLayout =
@@ -55,9 +56,10 @@ enum class PdfColorTheme(
     val summaryTextHex: String,
     val groupHeaderBgHex: String
 ) {
-    EMERALD("Emerald Brand", "#064E3B", "#ECFDF5", "#065F46", "#D1FAE5"),
-    CORPORATE_SLATE("Corporate Navy/Slate", "#1E293B", "#F1F5F9", "#0F172A", "#E2E8F0"),
-    MONOCHROME("Monochrome (B&W Print)", "#111827", "#F3F4F6", "#111827", "#E5E7EB");
+    EMERALD("Emerald", "#0F172A", "#ECFDF5", "#047857", "#F0FDF4"),
+    NAVY("Corporate Navy", "#1E3A5F", "#EFF6FF", "#1D4ED8", "#F0F9FF"),
+    SLATE("Monochrome Slate", "#27272A", "#F4F4F5", "#27272A", "#F8FAFC"),
+    ROYAL("Royal Purple", "#3B0764", "#F5F3FF", "#6D28D9", "#FAF5FF");
 
     companion object {
         fun fromString(value: String?): PdfColorTheme =
@@ -66,8 +68,8 @@ enum class PdfColorTheme(
 }
 
 data class ReportLayoutSettings(
-    val submitterName: String = "John Doe",
-    val companyName: String = "SpentFlow Corporate",
+    val submitterName: String = "",
+    val companyName: String = "",
     val paperSize: PdfPaperSize = PdfPaperSize.A4,
     val orientation: PdfOrientation = PdfOrientation.PORTRAIT,
     val groupingMode: PdfGroupingMode = PdfGroupingMode.CHRONOLOGICAL,
@@ -97,10 +99,12 @@ object ReportSettingsStore {
     val settingsFlow: StateFlow<ReportLayoutSettings> = _settingsFlow.asStateFlow()
 
     fun load(context: Context): ReportLayoutSettings {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawSubmitter = prefs.getString(KEY_SUBMITTER_NAME, "")?.trim().orEmpty()
+        val rawCompany = prefs.getString(KEY_COMPANY_NAME, "")?.trim().orEmpty()
         val loaded = ReportLayoutSettings(
-            submitterName = prefs.getString(KEY_SUBMITTER_NAME, "John Doe")?.takeIf { it.isNotBlank() } ?: "John Doe",
-            companyName = prefs.getString(KEY_COMPANY_NAME, "SpentFlow Corporate") ?: "SpentFlow Corporate",
+            submitterName = if (rawSubmitter == "John Doe") "" else rawSubmitter,
+            companyName = if (rawCompany == "SpentFlow Corporate") "" else rawCompany,
             paperSize = PdfPaperSize.fromString(prefs.getString(KEY_PAPER_SIZE, PdfPaperSize.A4.name)),
             orientation = PdfOrientation.fromString(prefs.getString(KEY_ORIENTATION, PdfOrientation.PORTRAIT.name)),
             groupingMode = PdfGroupingMode.fromString(prefs.getString(KEY_GROUPING_MODE, PdfGroupingMode.CHRONOLOGICAL.name)),
@@ -113,17 +117,21 @@ object ReportSettingsStore {
     }
 
     fun save(context: Context, settings: ReportLayoutSettings) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString(KEY_SUBMITTER_NAME, settings.submitterName.ifBlank { "John Doe" })
-            .putString(KEY_COMPANY_NAME, settings.companyName)
-            .putString(KEY_PAPER_SIZE, settings.paperSize.name)
-            .putString(KEY_ORIENTATION, settings.orientation.name)
-            .putString(KEY_GROUPING_MODE, settings.groupingMode.name)
-            .putString(KEY_RECEIPT_LAYOUT, settings.receiptLayout.name)
-            .putString(KEY_COLOR_THEME, settings.colorTheme.name)
-            .putBoolean(KEY_INCLUDE_SIGNATURE, settings.includeSignatureBlock)
-            .apply()
-        _settingsFlow.value = settings
+        val normalized = settings.copy(
+            submitterName = settings.submitterName.trim(),
+            companyName = settings.companyName.trim()
+        )
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit {
+            putString(KEY_SUBMITTER_NAME, normalized.submitterName)
+            putString(KEY_COMPANY_NAME, normalized.companyName)
+            putString(KEY_PAPER_SIZE, normalized.paperSize.name)
+            putString(KEY_ORIENTATION, normalized.orientation.name)
+            putString(KEY_GROUPING_MODE, normalized.groupingMode.name)
+            putString(KEY_RECEIPT_LAYOUT, normalized.receiptLayout.name)
+            putString(KEY_COLOR_THEME, normalized.colorTheme.name)
+            putBoolean(KEY_INCLUDE_SIGNATURE, normalized.includeSignatureBlock)
+        }
+        _settingsFlow.value = normalized
     }
 }

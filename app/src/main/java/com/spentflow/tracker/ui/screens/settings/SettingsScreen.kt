@@ -1,10 +1,15 @@
 package com.spentflow.tracker.ui.screens.settings
 
-import android.net.Uri
+import android.content.ActivityNotFoundException
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -27,15 +34,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SmartButton
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.draw.clip
-import com.spentflow.tracker.utils.AppIconVariant
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,17 +53,27 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spentflow.tracker.BuildConfig
 import com.spentflow.tracker.data.model.PdfColorTheme
 import com.spentflow.tracker.data.model.PdfGroupingMode
 import com.spentflow.tracker.data.model.PdfOrientation
@@ -71,8 +82,10 @@ import com.spentflow.tracker.data.model.ReceiptAppendixLayout
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
+import com.spentflow.tracker.utils.AppIconVariant
 import com.spentflow.tracker.utils.DateUtils
-import com.spentflow.tracker.utils.ExchangeRateApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -80,12 +93,216 @@ fun SettingsScreen(
     viewModel: SettingsViewModel
 ) {
     val context = LocalContext.current
-    val currentHomeCurrency by viewModel.homeCurrency.collectAsState()
-    val reportLayout by viewModel.reportLayoutSettings.collectAsState()
-    val currentAppIcon by viewModel.currentAppIcon.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    val currentHomeCurrency by viewModel.homeCurrency.collectAsStateWithLifecycle()
+    val reportLayout by viewModel.reportLayoutSettings.collectAsStateWithLifecycle()
+    val currentAppIcon by viewModel.currentAppIcon.collectAsStateWithLifecycle()
+    val lastRateUpdate by viewModel.lastRateUpdateTimestamp.collectAsStateWithLifecycle()
+    val isSyncingRates by viewModel.isSyncingRates.collectAsStateWithLifecycle()
+    val isBackupProcessing by viewModel.isBackupProcessing.collectAsStateWithLifecycle()
+
+    var showClearAllConfirm by rememberSaveable { mutableStateOf(false) }
+
+    // Backup export / restore dialog state
+    var pendingExportUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportPassphrase by remember { mutableStateOf("") }
+    var showExportPassphrase by remember { mutableStateOf(false) }
+
+    var pendingRestoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var restoreIsEncrypted by rememberSaveable { mutableStateOf(false) }
+    var restorePassphrase by remember { mutableStateOf("") }
+    var showRestorePassphrase by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        viewModel.loadAppIcon(context)
+        viewModel.messages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            exportPassphrase = ""
+            showExportPassphrase = false
+            pendingExportUriString = uri.toString()
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val encrypted = viewModel.isBackupEncrypted(uri)
+                restoreIsEncrypted = encrypted
+                restorePassphrase = ""
+                showRestorePassphrase = false
+                pendingRestoreUriString = uri.toString()
+            }
+        }
+    }
+
+    // Export Backup Passphrase Dialog (optional AES-256-GCM encryption)
+    pendingExportUriString?.let { uriStr ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingExportUriString = null
+                exportPassphrase = ""
+            },
+            title = { Text("Export Database Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Optionally enter a passphrase to encrypt this backup with AES-256-GCM. Leave blank to export standard JSON.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = { exportPassphrase = it },
+                        label = { Text("Encryption Passphrase (Optional)") },
+                        singleLine = true,
+                        visualTransformation = if (showExportPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
+                        trailingIcon = {
+                            IconButton(onClick = { showExportPassphrase = !showExportPassphrase }) {
+                                Icon(
+                                    imageVector = if (showExportPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showExportPassphrase) "Hide passphrase" else "Show passphrase"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val pwd = exportPassphrase.takeIf { it.isNotEmpty() }
+                        pendingExportUriString = null
+                        exportPassphrase = ""
+                        viewModel.exportBackup(uriStr.toUri(), pwd)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Text(
+                        text = if (exportPassphrase.isNotEmpty()) "Export Encrypted" else "Export JSON",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingExportUriString = null
+                        exportPassphrase = ""
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Restore Backup Confirmation (+ Passphrase if encrypted) Dialog
+    pendingRestoreUriString?.let { uriStr ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingRestoreUriString = null
+                restorePassphrase = ""
+            },
+            title = { Text("Restore Database Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Restoring will replace all current database records with data from the selected backup file. Are you sure you want to proceed?"
+                    )
+                    if (restoreIsEncrypted) {
+                        OutlinedTextField(
+                            value = restorePassphrase,
+                            onValueChange = { restorePassphrase = it },
+                            label = { Text("Decryption Passphrase *") },
+                            singleLine = true,
+                            visualTransformation = if (showRestorePassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
+                            trailingIcon = {
+                                IconButton(onClick = { showRestorePassphrase = !showRestorePassphrase }) {
+                                    Icon(
+                                        imageVector = if (showRestorePassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showRestorePassphrase) "Hide passphrase" else "Show passphrase"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val pwd = restorePassphrase.takeIf { it.isNotEmpty() }
+                        pendingRestoreUriString = null
+                        restorePassphrase = ""
+                        viewModel.restoreBackup(uriStr.toUri(), pwd)
+                    },
+                    enabled = !restoreIsEncrypted || restorePassphrase.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Restore Now")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreUriString = null
+                        restorePassphrase = ""
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Destructive Clear All Database Confirmation Dialog
+    if (showClearAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            title = { Text("Clear All Database Records?") },
+            text = {
+                Text(
+                    "This will permanently delete ALL expenses, reports, business trips, and saved receipt photos. This action cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearAllConfirm = false
+                        viewModel.clearAllData()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralWarning)
+                ) {
+                    Text("Delete Everything", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     LazyColumn(
@@ -94,9 +311,9 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { Spacer(modifier = Modifier.height(8.dp)) }
+        item(key = "top_spacer") { Spacer(modifier = Modifier.height(8.dp)) }
 
-        item {
+        item(key = "header") {
             Text(
                 text = "Settings & Policy",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
@@ -109,7 +326,7 @@ fun SettingsScreen(
         }
 
         // Home Currency Preferences Card
-        item {
+        item(key = "home_currency") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -147,10 +364,7 @@ fun SettingsScreen(
         }
 
         // Live Exchange Rates Card
-        item {
-            var isSyncing by remember { mutableStateOf(false) }
-            val lastUpdate = remember(isSyncing) { ExchangeRateApi.getLastUpdateTimestamp(context) }
-
+        item(key = "exchange_rates") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -171,7 +385,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
-                                    text = if (lastUpdate > 0) "Last synced: ${DateUtils.formatDate(lastUpdate)}" else "Using default market rates",
+                                    text = if (lastRateUpdate > 0L) "Last synced: ${DateUtils.formatDate(lastRateUpdate)}" else "Using default market rates",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -179,17 +393,11 @@ fun SettingsScreen(
                         }
 
                         Button(
-                            onClick = {
-                                isSyncing = true
-                                viewModel.refreshExchangeRates(context) { success ->
-                                    isSyncing = false
-                                    Toast.makeText(context, if (success) "Live rates updated!" else "Failed to update rates", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            enabled = !isSyncing,
+                            onClick = { viewModel.refreshExchangeRates() },
+                            enabled = !isSyncingRates,
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                         ) {
-                            if (isSyncing) {
+                            if (isSyncingRates) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.Black, strokeWidth = 2.dp)
                             } else {
                                 Text("Sync Rates", color = Color.Black, fontWeight = FontWeight.Bold)
@@ -201,7 +409,7 @@ fun SettingsScreen(
         }
 
         // App Launcher Icon Picker Card
-        item {
+        item(key = "launcher_icon") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -242,12 +450,7 @@ fun SettingsScreen(
                                     .clip(RoundedCornerShape(16.dp))
                                     .clickable {
                                         if (!isSelected) {
-                                            viewModel.setAppIcon(context, variant)
-                                            Toast.makeText(
-                                                context,
-                                                "Icon changed to ${variant.label}",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            viewModel.setAppIcon(variant)
                                         }
                                     }
                                     .border(
@@ -329,10 +532,22 @@ fun SettingsScreen(
             }
         }
 
-        // Reporting & PDF Layout Customizations Card
-        item {
+        // Reporting & PDF Layout Customizations Card (debounced text saves)
+        item(key = "report_layout") {
             var submitterNameInput by remember(reportLayout.submitterName) { mutableStateOf(reportLayout.submitterName) }
             var companyNameInput by remember(reportLayout.companyName) { mutableStateOf(reportLayout.companyName) }
+
+            LaunchedEffect(submitterNameInput, companyNameInput) {
+                if (submitterNameInput != reportLayout.submitterName || companyNameInput != reportLayout.companyName) {
+                    delay(400L)
+                    viewModel.updateReportLayoutSettings(
+                        reportLayout.copy(
+                            submitterName = submitterNameInput,
+                            companyName = companyNameInput
+                        )
+                    )
+                }
+            }
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,11 +575,9 @@ fun SettingsScreen(
 
                     OutlinedTextField(
                         value = submitterNameInput,
-                        onValueChange = {
-                            submitterNameInput = it
-                            viewModel.updateReportLayoutSettings(context, reportLayout.copy(submitterName = it))
-                        },
+                        onValueChange = { submitterNameInput = it },
                         label = { Text("Default Submitter Name") },
+                        placeholder = { Text("Your full name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
@@ -374,11 +587,9 @@ fun SettingsScreen(
 
                     OutlinedTextField(
                         value = companyNameInput,
-                        onValueChange = {
-                            companyNameInput = it
-                            viewModel.updateReportLayoutSettings(context, reportLayout.copy(companyName = it))
-                        },
+                        onValueChange = { companyNameInput = it },
                         label = { Text("Company / Department Header") },
+                        placeholder = { Text("e.g. Acme Corp") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
@@ -400,14 +611,14 @@ fun SettingsScreen(
                         PdfPaperSize.entries.forEach { size ->
                             FilterChip(
                                 selected = reportLayout.paperSize == size,
-                                onClick = { viewModel.updateReportLayoutSettings(context, reportLayout.copy(paperSize = size)) },
+                                onClick = { viewModel.updateReportLayoutSettings(reportLayout.copy(paperSize = size)) },
                                 label = { Text(size.label) }
                             )
                         }
                         PdfOrientation.entries.forEach { orientation ->
                             FilterChip(
                                 selected = reportLayout.orientation == orientation,
-                                onClick = { viewModel.updateReportLayoutSettings(context, reportLayout.copy(orientation = orientation)) },
+                                onClick = { viewModel.updateReportLayoutSettings(reportLayout.copy(orientation = orientation)) },
                                 label = { Text(orientation.label) }
                             )
                         }
@@ -427,7 +638,7 @@ fun SettingsScreen(
                         PdfGroupingMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = reportLayout.groupingMode == mode,
-                                onClick = { viewModel.updateReportLayoutSettings(context, reportLayout.copy(groupingMode = mode)) },
+                                onClick = { viewModel.updateReportLayoutSettings(reportLayout.copy(groupingMode = mode)) },
                                 label = { Text(mode.label) }
                             )
                         }
@@ -447,7 +658,7 @@ fun SettingsScreen(
                         ReceiptAppendixLayout.entries.forEach { layoutMode ->
                             FilterChip(
                                 selected = reportLayout.receiptLayout == layoutMode,
-                                onClick = { viewModel.updateReportLayoutSettings(context, reportLayout.copy(receiptLayout = layoutMode)) },
+                                onClick = { viewModel.updateReportLayoutSettings(reportLayout.copy(receiptLayout = layoutMode)) },
                                 label = { Text(layoutMode.label) }
                             )
                         }
@@ -467,7 +678,7 @@ fun SettingsScreen(
                         PdfColorTheme.entries.forEach { theme ->
                             FilterChip(
                                 selected = reportLayout.colorTheme == theme,
-                                onClick = { viewModel.updateReportLayoutSettings(context, reportLayout.copy(colorTheme = theme)) },
+                                onClick = { viewModel.updateReportLayoutSettings(reportLayout.copy(colorTheme = theme)) },
                                 label = { Text(theme.label) }
                             )
                         }
@@ -494,7 +705,7 @@ fun SettingsScreen(
                         Switch(
                             checked = reportLayout.includeSignatureBlock,
                             onCheckedChange = {
-                                viewModel.updateReportLayoutSettings(context, reportLayout.copy(includeSignatureBlock = it))
+                                viewModel.updateReportLayoutSettings(reportLayout.copy(includeSignatureBlock = it))
                             }
                         )
                     }
@@ -503,69 +714,7 @@ fun SettingsScreen(
         }
 
         // Cloud & Data Backup Card
-        item {
-            var showRestoreConfirmDialog by remember { mutableStateOf(false) }
-            var selectedRestoreUri by remember { mutableStateOf<Uri?>(null) }
-            var isBackupProcessing by remember { mutableStateOf(false) }
-
-            val exportLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.CreateDocument("application/json")
-            ) { uri ->
-                if (uri != null) {
-                    isBackupProcessing = true
-                    viewModel.exportBackup(context, uri) { success ->
-                        isBackupProcessing = false
-                        Toast.makeText(
-                            context,
-                            if (success) "Backup exported to Google Drive / Cloud!" else "Failed to export backup",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
-
-            val importLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.OpenDocument()
-            ) { uri ->
-                if (uri != null) {
-                    selectedRestoreUri = uri
-                    showRestoreConfirmDialog = true
-                }
-            }
-
-            if (showRestoreConfirmDialog && selectedRestoreUri != null) {
-                AlertDialog(
-                    onDismissRequest = { showRestoreConfirmDialog = false },
-                    title = { Text("Restore Database Backup") },
-                    text = { Text("Restoring will replace all current database records with data from the selected backup file. Are you sure you want to proceed?") },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                val uriToRestore = selectedRestoreUri ?: return@Button
-                                showRestoreConfirmDialog = false
-                                isBackupProcessing = true
-                                viewModel.restoreBackup(context, uriToRestore) { success ->
-                                    isBackupProcessing = false
-                                    Toast.makeText(
-                                        context,
-                                        if (success) "Database successfully restored from cloud backup!" else "Failed to restore backup file",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Text("Restore Now")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showRestoreConfirmDialog = false }) {
-                            Text("Cancel")
-                        }
-                    }
-                )
-            }
-
+        item(key = "backup_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -581,7 +730,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                text = "Backup & restore database via Google Drive or Cloud",
+                                text = "Export & restore database (optional AES-256-GCM encryption)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -592,8 +741,12 @@ fun SettingsScreen(
 
                     Button(
                         onClick = {
-                            val fileName = "spentflow_backup_${System.currentTimeMillis()}.json"
-                            exportLauncher.launch(fileName)
+                            try {
+                                val fileName = "spentflow_backup_${System.currentTimeMillis()}.json"
+                                exportLauncher.launch(fileName)
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No document provider available", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isBackupProcessing,
@@ -601,14 +754,18 @@ fun SettingsScreen(
                     ) {
                         Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Export Online Backup (JSON)")
+                        Text("Export Backup (JSON / Encrypted)")
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedButton(
                         onClick = {
-                            importLauncher.launch(arrayOf("application/json", "*/*"))
+                            try {
+                                importLauncher.launch(arrayOf("application/json", "*/*"))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No document picker available", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isBackupProcessing,
@@ -623,7 +780,7 @@ fun SettingsScreen(
         }
 
         // Database Management Card
-        item {
+        item(key = "db_management") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -637,7 +794,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedButton(
-                        onClick = { viewModel.clearAllData() },
+                        onClick = { showClearAllConfirm = true },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralWarning)
@@ -651,7 +808,7 @@ fun SettingsScreen(
         }
 
         // About & Version Card
-        item {
+        item(key = "about") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -670,7 +827,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "Version 1.0.0 • Android 16 (API Level 36)\nBuilt with Jetpack Compose, Room DB & Kotlin 2.x",
+                        text = "Version ${BuildConfig.VERSION_NAME} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nBuilt with Jetpack Compose, Room DB & Kotlin",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -678,6 +835,6 @@ fun SettingsScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+        item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
     }
 }

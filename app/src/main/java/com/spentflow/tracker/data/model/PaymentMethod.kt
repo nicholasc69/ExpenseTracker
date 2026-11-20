@@ -7,8 +7,16 @@ enum class PaymentMethod(val label: String) {
     BANK_TRANSFER("Bank Transfer");
 
     companion object {
+        private val lookup: Map<String, PaymentMethod> = buildMap {
+            for (item in PaymentMethod.entries) {
+                put(item.name.uppercase(), item)
+                put(item.label.uppercase(), item)
+            }
+        }
+
         fun fromString(value: String?): PaymentMethod {
-            return entries.find { it.name.equals(value, ignoreCase = true) || it.label.equals(value, ignoreCase = true) } ?: PERSONAL_CASH
+            if (value.isNullOrBlank()) return PERSONAL_CASH
+            return lookup[value.trim().uppercase()] ?: PERSONAL_CASH
         }
     }
 }

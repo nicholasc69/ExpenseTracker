@@ -1,6 +1,9 @@
 package com.spentflow.tracker.ui.components
 
+import android.Manifest
+import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -23,12 +26,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
@@ -39,6 +44,9 @@ import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,20 +76,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import coil.compose.AsyncImage
+import com.spentflow.tracker.ui.theme.AmberPending
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
+import com.spentflow.tracker.utils.CameraCaptureHelper
 import com.spentflow.tracker.utils.CurrencyUtils
+import com.spentflow.tracker.utils.DateUtils
 import com.spentflow.tracker.utils.GeminiReceiptScanner
 import com.spentflow.tracker.utils.OcrScanResult
+import com.spentflow.tracker.utils.ReceiptImageStorage
+import com.spentflow.tracker.utils.SafeTakePictureContract
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ReceiptScannerModal(
@@ -90,30 +109,35 @@ fun ReceiptScannerModal(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var selectedPreviewIndex by remember { mutableIntStateOf(0) }
-    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedImageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var sessionSavedUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val selectedImageUris = remember(selectedImageUriStrings) { selectedImageUriStrings.map { it.toUri() } }
+    var selectedPreviewIndex by rememberSaveable { mutableIntStateOf(0) }
+    var tempCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     var isScanning by remember { mutableStateOf(false) }
     var scanResult by remember { mutableStateOf<OcrScanResult?>(null) }
+    var showDetectedText by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
-    var showApiKeyInput by remember { mutableStateOf(false) }
+    var showApiKeyInput by rememberSaveable { mutableStateOf(false) }
+    var showApiKeyPlaintext by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "scan_line")
-    val scanLineOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 220f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scan_line_offset"
-    )
+    fun dismissAndCleanup() {
+        val toDelete = sessionSavedUriStrings
+        sessionSavedUriStrings = emptyList()
+        if (toDelete.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                ReceiptImageStorage.deleteReceiptFiles(context, toDelete)
+            }
+        }
+        onDismiss()
+    }
 
     fun startScanning(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || isScanning) return
         isScanning = true
         scanResult = null
+        showDetectedText = false
 
         scope.launch {
             val result = GeminiReceiptScanner.scanReceiptWithGemini(
@@ -127,13 +151,72 @@ fun ReceiptScannerModal(
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
+        contract = SafeTakePictureContract()
     ) { success ->
-        if (success && tempCameraUri != null) {
-            val updated = selectedImageUris + tempCameraUri!!
-            selectedImageUris = updated
-            selectedPreviewIndex = updated.lastIndex
-            scanResult = null
+        val capturedUriString = tempCameraUriString
+        tempCameraUriString = null
+        if (capturedUriString != null) {
+            val capturedUri = capturedUriString.toUri()
+            scope.launch {
+                val hasImageData = success && CameraCaptureHelper.hasNonEmptyContent(context, capturedUri)
+                if (hasImageData) {
+                    // Persist immediately into app-private files/receipts so PDF export always has a permanent file
+                    val savedLocalUri = withContext(Dispatchers.IO) {
+                        ReceiptImageStorage.saveReceiptImageLocally(context, capturedUri)
+                    }
+                    val effectiveUri = savedLocalUri ?: capturedUriString
+                    if (savedLocalUri != null) {
+                        sessionSavedUriStrings = (sessionSavedUriStrings + savedLocalUri).distinct()
+                    }
+                    val updated = (selectedImageUriStrings + effectiveUri).distinct()
+                    selectedImageUriStrings = updated
+                    selectedPreviewIndex = updated.lastIndex
+                    scanResult = null
+                    showDetectedText = false
+                } else {
+                    CameraCaptureHelper.deleteTempCaptureIfEmpty(context, capturedUri)
+                    if (success) {
+                        Toast.makeText(
+                            context,
+                            "Camera photo was empty. Please try taking the photo again.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun launchCameraCapture() {
+        scope.launch {
+            val uri = CameraCaptureHelper.createTempReceiptUri(context)
+            if (uri == null) {
+                Toast.makeText(context, "Unable to prepare camera photo file", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            tempCameraUriString = uri.toString()
+            try {
+                cameraLauncher.launch(uri)
+            } catch (_: ActivityNotFoundException) {
+                tempCameraUriString = null
+                Toast.makeText(context, "No camera app found on this device", Toast.LENGTH_SHORT).show()
+            } catch (_: SecurityException) {
+                tempCameraUriString = null
+                Toast.makeText(context, "Camera permission denied", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                tempCameraUriString = null
+                Toast.makeText(context, "Unable to open camera: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            Toast.makeText(context, "Camera permission is required to capture receipt photos", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -141,31 +224,49 @@ fun ReceiptScannerModal(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val updated = (selectedImageUris + uris).distinct()
-            selectedImageUris = updated
-            selectedPreviewIndex = updated.lastIndex.coerceAtLeast(0)
-            scanResult = null
+            scope.launch {
+                // Persist picked photos immediately while temporary picker URI grants are active
+                val persisted = withContext(Dispatchers.IO) {
+                    ReceiptImageStorage.saveReceiptImagesLocally(context, uris)
+                }
+                if (persisted.isNotEmpty()) {
+                    sessionSavedUriStrings = (sessionSavedUriStrings + persisted).distinct()
+                    val updated = (selectedImageUriStrings + persisted).distinct()
+                    selectedImageUriStrings = updated
+                    selectedPreviewIndex = updated.lastIndex.coerceAtLeast(0)
+                    scanResult = null
+                    showDetectedText = false
+                } else {
+                    Toast.makeText(context, "Unable to import selected receipt image(s)", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun launchGallery() {
+        try {
+            galleryLauncher.launch("image/*")
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No gallery app found on this device", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun launchCamera() {
-        val tempFile = File.createTempFile("receipt_capture_", ".jpg", context.cacheDir)
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            tempFile
-        )
-        tempCameraUri = uri
-        cameraLauncher.launch(uri)
+        if (CameraCaptureHelper.hasCameraPermission(context)) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { dismissAndCleanup() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
+                .systemBarsPadding()
                 .padding(16.dp),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF0F172A)
@@ -190,14 +291,14 @@ fun ReceiptScannerModal(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "SpentFlow SmartScan™ (Gemini)",
+                            text = "SpentFlow SmartScan",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = { dismissAndCleanup() }) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
@@ -208,16 +309,34 @@ fun ReceiptScannerModal(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Optional Gemini API Key Section
+                // Optional Gemini API Key Section (masked by default)
                 if (showApiKeyInput) {
                     OutlinedTextField(
                         value = apiKey,
                         onValueChange = { apiKey = it },
                         label = { Text("Gemini API Key (Optional)", color = Color.LightGray) },
-                        placeholder = { Text("Enter AIzaSy... or leave blank for demo", color = Color.Gray) },
+                        placeholder = { Text("Leave blank to use on-device ML Kit OCR", color = Color.Gray) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
+                        visualTransformation = if (showApiKeyPlaintext) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
+                        trailingIcon = {
+                            IconButton(onClick = { showApiKeyPlaintext = !showApiKeyPlaintext }) {
+                                Icon(
+                                    imageVector = if (showApiKeyPlaintext) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showApiKeyPlaintext) "Hide API Key" else "Show API Key",
+                                    tint = Color.LightGray
+                                )
+                            }
+                        },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
@@ -229,7 +348,9 @@ fun ReceiptScannerModal(
                 }
 
                 // Main Viewfinder Frame & Preview
-                val activePreviewUri = selectedImageUris.getOrNull(selectedPreviewIndex.coerceIn(0, (selectedImageUris.size - 1).coerceAtLeast(0)))
+                val activePreviewUri = selectedImageUris.getOrNull(
+                    selectedPreviewIndex.coerceIn(0, (selectedImageUris.size - 1).coerceAtLeast(0))
+                )
 
                 Box(
                     modifier = Modifier
@@ -248,7 +369,6 @@ fun ReceiptScannerModal(
                             contentScale = ContentScale.Fit
                         )
 
-                        // Page badge in top-right corner of preview
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -273,7 +393,6 @@ fun ReceiptScannerModal(
                     }
 
                     if (selectedImageUris.isEmpty() && !isScanning && scanResult == null) {
-                        // Initial State: Pick Source Buttons
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -287,11 +406,12 @@ fun ReceiptScannerModal(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Scan receipt with Gemini Vision AI",
+                                text = "Scan receipt with On-Device / Gemini OCR",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
-                                )
+                                ),
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -314,7 +434,7 @@ fun ReceiptScannerModal(
                                 }
 
                                 Button(
-                                    onClick = { galleryLauncher.launch("image/*") },
+                                    onClick = { launchGallery() },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
                                 ) {
                                     Icon(imageVector = Icons.Default.PhotoLibrary, contentDescription = null, tint = Color.White)
@@ -324,43 +444,17 @@ fun ReceiptScannerModal(
                             }
                         }
                     } else if (isScanning) {
-                        // Scanning Animation Overlay
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.5f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator(color = EmeraldPrimary, strokeWidth = 3.dp)
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = if (selectedImageUris.size > 1) {
-                                        "Analyzing ${selectedImageUris.size} receipt photos with Gemini AI..."
-                                    } else {
-                                        "Analyzing receipt with Gemini AI..."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
-                                )
-                            }
-
-                            // Scanning laser line
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .offset(y = scanLineOffset.dp - 110.dp)
-                                    .background(EmeraldPrimary)
-                            )
-                        }
+                        // Infinite animation only runs while actively scanning
+                        ScanningOverlay(
+                            photoCount = selectedImageUris.size,
+                            usingGemini = apiKey.isNotBlank()
+                        )
                     } else if (scanResult != null) {
                         val result = scanResult!!
-                        // Scan Result Preview Card Overlay
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.65f))
+                                .background(Color.Black.copy(alpha = 0.7f))
                                 .verticalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center
                         ) {
@@ -369,24 +463,37 @@ fun ReceiptScannerModal(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.CheckCircle,
+                                    imageVector = if (result.isSuccess) Icons.Default.CheckCircle else Icons.Default.Warning,
                                     contentDescription = null,
-                                    tint = EmeraldPrimary,
+                                    tint = if (result.isSuccess) EmeraldPrimary else AmberPending,
                                     modifier = Modifier.size(48.dp)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Gemini OCR Extracted!",
+                                    text = if (result.isSuccess) "Receipt Details Extracted" else "Manual Review Needed",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
                                     )
                                 )
-                                Text(
-                                    text = "Confidence: ${(result.confidenceScore * 100).toInt()}% • ${result.receiptUris.size} photo(s) attached",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EmeraldPrimary
-                                )
+                                if (result.isSuccess) {
+                                    val engineSuffix = if (result.engineUsed.isNotBlank()) " • ${result.engineUsed}" else ""
+                                    Text(
+                                        text = "Confidence: ${(result.confidenceScore * 100).toInt()}% • ${result.receiptUris.size} photo(s)$engineSuffix",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EmeraldPrimary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                if (!result.errorMessage.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = result.errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AmberPending,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -396,14 +503,26 @@ fun ReceiptScannerModal(
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
                                         Text(
-                                            text = "MERCHANT: ${result.merchantName}",
+                                            text = "MERCHANT: ${result.merchantName.ifBlank { "Not detected" }}",
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White)
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "AMOUNT: ${CurrencyUtils.formatAmount(result.amount, result.currency)}",
+                                            text = if (result.amount > 0.0) {
+                                                "AMOUNT: ${CurrencyUtils.formatAmount(result.amount, result.currency)} (${result.currency})"
+                                            } else {
+                                                "AMOUNT: Not detected"
+                                            },
                                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = EmeraldPrimary)
                                         )
+                                        if (result.extractedDateMillis != null) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "DATE: ${DateUtils.formatDate(result.extractedDateMillis)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color.LightGray
+                                            )
+                                        }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = "CATEGORY: ${result.category.displayName}",
@@ -416,15 +535,24 @@ fun ReceiptScannerModal(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color.LightGray
                                         )
-
                                         if (result.rawExtractedText.isNotBlank()) {
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Text(
-                                                text = "EXTRACTED: ${result.rawExtractedText}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color.Gray,
-                                                maxLines = 2
+                                                text = if (showDetectedText) "Hide detected text" else "View detected text",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    color = EmeraldPrimary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                modifier = Modifier.clickable { showDetectedText = !showDetectedText }
                                             )
+                                            if (showDetectedText) {
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                Text(
+                                                    text = result.rawExtractedText,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                                    color = Color.LightGray
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -433,7 +561,7 @@ fun ReceiptScannerModal(
                     }
                 }
 
-                // Queued Photos Strip + Add More Controls (when photos are selected and not actively scanning)
+                // Multi-photo Thumbnail Strip + Add More Controls
                 if (selectedImageUris.isNotEmpty() && !isScanning) {
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -445,8 +573,8 @@ fun ReceiptScannerModal(
                         Text(
                             text = "Receipt Photos (${selectedImageUris.size})",
                             style = MaterialTheme.typography.labelLarge.copy(
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -463,13 +591,12 @@ fun ReceiptScannerModal(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (selectedImageUris.size == 1) "Add Back / Page" else "Camera",
-                                    color = EmeraldPrimary,
+                                    color = Color.White,
                                     fontSize = 12.sp
                                 )
                             }
-
                             OutlinedButton(
-                                onClick = { galleryLauncher.launch("image/*") },
+                                onClick = { launchGallery() },
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(
@@ -479,7 +606,7 @@ fun ReceiptScannerModal(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = "Gallery", color = Color.LightGray, fontSize = 12.sp)
+                                Text(text = "Gallery", color = Color.White, fontSize = 12.sp)
                             }
                         }
                     }
@@ -488,40 +615,39 @@ fun ReceiptScannerModal(
 
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        itemsIndexed(selectedImageUris) { index, uri ->
+                        itemsIndexed(
+                            items = selectedImageUris,
+                            key = { _, uri -> uri.toString() }
+                        ) { index, uri ->
                             val isSelected = index == selectedPreviewIndex
                             Box(
                                 modifier = Modifier
-                                    .size(68.dp)
+                                    .size(64.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .border(
                                         width = if (isSelected) 2.dp else 1.dp,
-                                        color = if (isSelected) EmeraldPrimary else Color.Gray.copy(alpha = 0.5f),
+                                        color = if (isSelected) EmeraldPrimary else Color.Gray,
                                         shape = RoundedCornerShape(10.dp)
                                     )
                                     .clickable { selectedPreviewIndex = index }
                             ) {
                                 AsyncImage(
                                     model = uri,
-                                    contentDescription = "Page ${index + 1}",
+                                    contentDescription = "Receipt Thumbnail ${index + 1}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
 
-                                // Page number label
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .padding(4.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color.Black.copy(alpha = 0.75f))
+                                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(topEnd = 6.dp))
                                         .padding(horizontal = 4.dp, vertical = 1.dp)
                                 ) {
                                     Text(
-                                        text = "#${index + 1}",
+                                        text = "${index + 1}",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = Color.White,
                                             fontSize = 10.sp
@@ -529,7 +655,6 @@ fun ReceiptScannerModal(
                                     )
                                 }
 
-                                // Remove photo button
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -538,10 +663,19 @@ fun ReceiptScannerModal(
                                         .clip(CircleShape)
                                         .background(CoralWarning)
                                         .clickable {
-                                            val updated = selectedImageUris.toMutableList().also { it.removeAt(index) }
-                                            selectedImageUris = updated
-                                            selectedPreviewIndex = selectedPreviewIndex.coerceAtMost((updated.size - 1).coerceAtLeast(0))
+                                            val removed = uri.toString()
+                                            val updated = selectedImageUriStrings - removed
+                                            selectedImageUriStrings = updated
+                                            selectedPreviewIndex = selectedPreviewIndex.coerceAtMost(
+                                                (updated.size - 1).coerceAtLeast(0)
+                                            )
                                             scanResult = null
+                                            if (removed in sessionSavedUriStrings) {
+                                                sessionSavedUriStrings = sessionSavedUriStrings - removed
+                                                scope.launch(Dispatchers.IO) {
+                                                    ReceiptImageStorage.deleteReceiptFiles(context, listOf(removed))
+                                                }
+                                            }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -574,9 +708,17 @@ fun ReceiptScannerModal(
 
                         if (selectedImageUris.isNotEmpty() && !isScanning) {
                             TextButton(onClick = {
-                                selectedImageUris = emptyList()
+                                val toDelete = sessionSavedUriStrings
+                                sessionSavedUriStrings = emptyList()
+                                selectedImageUriStrings = emptyList()
                                 selectedPreviewIndex = 0
                                 scanResult = null
+                                showDetectedText = false
+                                if (toDelete.isNotEmpty()) {
+                                    scope.launch(Dispatchers.IO) {
+                                        ReceiptImageStorage.deleteReceiptFiles(context, toDelete)
+                                    }
+                                }
                             }) {
                                 Text(text = "Clear All", color = Color.LightGray, fontSize = 12.sp)
                             }
@@ -584,13 +726,32 @@ fun ReceiptScannerModal(
                     }
 
                     if (scanResult != null) {
-                        Button(
-                            onClick = {
-                                scanResult?.let { onReceiptScanned(it) }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = "Auto-Fill Expense", color = Color.Black, fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                onClick = { startScanning(selectedImageUris) },
+                                enabled = selectedImageUris.isNotEmpty()
+                            ) {
+                                Text(text = "Re-scan", color = Color.White, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    scanResult?.let { result ->
+                                        // Hand off saved files to the expense editor (do not delete on modal close)
+                                        sessionSavedUriStrings = emptyList()
+                                        onReceiptScanned(result)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                            ) {
+                                Text(
+                                    text = if (scanResult!!.isSuccess) "Auto-Fill" else "Use Photo",
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     } else if (selectedImageUris.isNotEmpty() && !isScanning) {
                         Button(
@@ -615,5 +776,52 @@ fun ReceiptScannerModal(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ScanningOverlay(
+    photoCount: Int,
+    usingGemini: Boolean
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "scan_line")
+    val scanLineOffset = infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 220f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scan_line_offset"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = EmeraldPrimary, strokeWidth = 3.dp)
+            Spacer(modifier = Modifier.height(16.dp))
+            val engine = if (usingGemini) "Gemini AI" else "on-device OCR"
+            Text(
+                text = if (photoCount > 1) {
+                    "Analyzing $photoCount receipt photos with $engine..."
+                } else {
+                    "Analyzing receipt with $engine..."
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .offset { IntOffset(0, (scanLineOffset.value.dp - 110.dp).roundToPx()) }
+                .background(EmeraldPrimary)
+        )
     }
 }

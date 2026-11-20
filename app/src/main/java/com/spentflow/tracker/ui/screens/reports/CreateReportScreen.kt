@@ -1,15 +1,17 @@
 package com.spentflow.tracker.ui.screens.reports
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,18 +29,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.screens.expenses.ExpenseViewModel
@@ -49,15 +54,36 @@ fun CreateReportScreen(
     onNavigateBack: () -> Unit,
     onReportCreated: (Long) -> Unit
 ) {
-    val expensesState by expenseViewModel.uiState.collectAsState()
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var currencyCode by remember(expensesState.homeCurrency) { mutableStateOf(expensesState.homeCurrency) }
+    val context = LocalContext.current
+    val expensesState by expenseViewModel.uiState.collectAsStateWithLifecycle()
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var currencyCode by rememberSaveable { mutableStateOf("") }
+    var selectedExpenseIds by rememberSaveable { mutableStateOf<List<Long>>(emptyList()) }
+    var isSubmitting by remember { mutableStateOf(false) }
 
-    val unassignedExpenses = expensesState.expenses.filter { it.reportId == null }
-    val selectedExpenseIds = remember { mutableStateListOf<Long>() }
+    LaunchedEffect(expensesState.homeCurrency) {
+        if (currencyCode.isBlank()) {
+            currencyCode = expensesState.homeCurrency
+        }
+    }
+
+    val effectiveCurrency = currencyCode.ifBlank { expensesState.homeCurrency }
+    val unassignedExpenses = remember(expensesState.expenses) {
+        expensesState.expenses.filter { it.reportId == null }
+    }
+    val selectedIdSet = remember(selectedExpenseIds) { selectedExpenseIds.toSet() }
+
+    fun toggleExpense(id: Long) {
+        selectedExpenseIds = if (id in selectedIdSet) {
+            selectedExpenseIds - id
+        } else {
+            selectedExpenseIds + id
+        }
+    }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("Create Expense Report", fontWeight = FontWeight.Bold) },
@@ -76,9 +102,9 @@ fun CreateReportScreen(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { Spacer(modifier = Modifier.height(8.dp)) }
+            item(key = "spacer_top") { Spacer(modifier = Modifier.height(8.dp)) }
 
-            item {
+            item(key = "field_title") {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -90,7 +116,7 @@ fun CreateReportScreen(
                 )
             }
 
-            item {
+            item(key = "field_description") {
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -102,7 +128,7 @@ fun CreateReportScreen(
                 )
             }
 
-            item {
+            item(key = "field_currency") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -113,13 +139,13 @@ fun CreateReportScreen(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                     CurrencyDropdown(
-                        selectedCurrencyCode = currencyCode,
+                        selectedCurrencyCode = effectiveCurrency,
                         onCurrencySelected = { currencyCode = it.code }
                     )
                 }
             }
 
-            item {
+            item(key = "unassigned_header") {
                 Text(
                     text = "Attach Unassigned Expenses (${unassignedExpenses.size})",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
@@ -127,7 +153,7 @@ fun CreateReportScreen(
             }
 
             if (unassignedExpenses.isEmpty()) {
-                item {
+                item(key = "unassigned_empty") {
                     Text(
                         text = "No unassigned expenses available. You can add expenses to this report later.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -135,58 +161,66 @@ fun CreateReportScreen(
                     )
                 }
             } else {
-                items(unassignedExpenses) { expense ->
+                items(items = unassignedExpenses, key = { it.id }) { expense ->
+                    val isSelected = expense.id in selectedIdSet
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                if (selectedExpenseIds.contains(expense.id)) {
-                                    selectedExpenseIds.remove(expense.id)
-                                } else {
-                                    selectedExpenseIds.add(expense.id)
-                                }
-                            },
+                            .clickable { toggleExpense(expense.id) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(
-                            checked = selectedExpenseIds.contains(expense.id),
-                            onCheckedChange = { isChecked ->
-                                if (isChecked) selectedExpenseIds.add(expense.id)
-                                else selectedExpenseIds.remove(expense.id)
-                            }
+                            checked = isSelected,
+                            onCheckedChange = { toggleExpense(expense.id) }
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(modifier = Modifier.weight(1f)) {
-                            ExpenseCard(expense = expense, onClick = {}, homeCurrency = expensesState.homeCurrency)
+                            ExpenseCard(
+                                expense = expense,
+                                onClick = { toggleExpense(expense.id) },
+                                homeCurrency = expensesState.homeCurrency
+                            )
                         }
                     }
                 }
             }
 
-            item {
+            item(key = "submit_button") {
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = {
-                        if (title.isNotBlank()) {
+                        if (!isSubmitting && title.isNotBlank()) {
+                            isSubmitting = true
                             reportViewModel.createReport(
-                                title = title,
-                                description = description,
-                                currency = currencyCode,
+                                title = title.trim(),
+                                description = description.trim(),
+                                currency = effectiveCurrency,
                                 initialExpenseIds = selectedExpenseIds,
-                                onCreated = { id -> onReportCreated(id) }
+                                onCreated = { id ->
+                                    isSubmitting = false
+                                    if (id != null) {
+                                        onReportCreated(id)
+                                    } else {
+                                        Toast.makeText(context, "Unable to create report", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             )
                         }
                     },
-                    enabled = title.isNotBlank(),
+                    enabled = !isSubmitting && title.isNotBlank(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text(
-                        text = "Create Report",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    if (isSubmitting) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(
+                            text = "Create Report",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(30.dp))
             }

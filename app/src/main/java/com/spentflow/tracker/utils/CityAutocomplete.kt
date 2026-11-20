@@ -1,12 +1,5 @@
 package com.spentflow.tracker.utils
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-
 data class CitySuggestion(
     val cityName: String,
     val countryName: String,
@@ -61,7 +54,12 @@ object CityAutocomplete {
         CitySuggestion("Stockholm", "Sweden", "SEK"),
         CitySuggestion("Oslo", "Norway", "NOK"),
         CitySuggestion("Copenhagen", "Denmark", "DKK"),
-        CitySuggestion("Seoul", "South Korea", "KRW")
+        CitySuggestion("Seoul", "South Korea", "KRW"),
+        CitySuggestion("Shanghai", "China", "CNY"),
+        CitySuggestion("Beijing", "China", "CNY"),
+        CitySuggestion("Sao Paulo", "Brazil", "BRL"),
+        CitySuggestion("Mexico City", "Mexico", "MXN"),
+        CitySuggestion("Auckland", "New Zealand", "NZD")
     )
 
     fun searchLocalCities(query: String): List<CitySuggestion> {
@@ -70,67 +68,5 @@ object CityAutocomplete {
         return POPULAR_CITIES.filter {
             it.cityName.lowercase().contains(q) || it.countryName.lowercase().contains(q)
         }.take(6)
-    }
-
-    suspend fun searchOnlineCities(query: String): List<CitySuggestion> = withContext(Dispatchers.IO) {
-        val localMatches = searchLocalCities(query)
-        if (localMatches.isNotEmpty()) return@withContext localMatches
-
-        try {
-            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=json&addressdetails=1&limit=5")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "SpentFlowAndroidApp/1.0")
-            conn.connectTimeout = 4000
-            conn.readTimeout = 4000
-
-            if (conn.responseCode == 200) {
-                val jsonText = conn.inputStream.bufferedReader().use { it.readText() }
-                val array = JSONArray(jsonText)
-                val results = mutableListOf<CitySuggestion>()
-
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    val address = obj.optJSONObject("address") ?: continue
-                    val city = address.optString("city", address.optString("town", address.optString("state", "")))
-                    val country = address.optString("country", "")
-                    val countryCode = address.optString("country_code", "").uppercase()
-
-                    if (city.isNotBlank() && country.isNotBlank()) {
-                        val currency = mapCountryCodeToCurrency(countryCode)
-                        results.add(CitySuggestion(city, country, currency))
-                    }
-                }
-                if (results.isNotEmpty()) return@withContext results
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("CityAutocomplete", "Online city search failed: ${e.localizedMessage}")
-        }
-        return@withContext searchLocalCities(query)
-    }
-
-    private fun mapCountryCodeToCurrency(countryCode: String): String {
-        return when (countryCode) {
-            "US" -> "USD"
-            "GB" -> "GBP"
-            "FR", "DE", "IT", "ES", "NL", "BE", "AT", "IE", "FI", "PT", "GR" -> "EUR"
-            "JP" -> "JPY"
-            "CA" -> "CAD"
-            "AU" -> "AUD"
-            "ZA" -> "ZAR"
-            "CH" -> "CHF"
-            "IN" -> "INR"
-            "SG" -> "SGD"
-            "CN" -> "CNY"
-            "BR" -> "BRL"
-            "MX" -> "MXN"
-            "KR" -> "KRW"
-            "SE" -> "SEK"
-            "NO" -> "NOK"
-            "DK" -> "DKK"
-            "AE" -> "AED"
-            else -> "USD"
-        }
     }
 }

@@ -1,15 +1,17 @@
 package com.spentflow.tracker.ui.screens.trips
 
-import androidx.compose.foundation.background
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,14 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,16 +37,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldDark
@@ -61,17 +66,71 @@ fun TripDetailScreen(
     onNavigateToEditExpense: (Long) -> Unit,
     onNavigateToReportDetail: (Long) -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val trip = uiState.trips.find { it.id == tripId }
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val trip = remember(uiState.trips, tripId) { uiState.trips.find { it.id == tripId } }
 
     if (trip == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Trip not found")
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            topBar = {
+                TopAppBar(
+                    title = { Text("Trip Details") },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                if (uiState.isLoading) {
+                    CircularProgressIndicator()
+                } else {
+                    Text("Trip not found")
+                }
+            }
         }
         return
     }
 
-    var showEditRateDialog by remember { mutableStateOf(false) }
+    var showEditRateDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var isGeneratingReport by remember { mutableStateOf(false) }
+    val totalInHome = remember(trip, uiState.homeCurrency) {
+        trip.totalSpentInHomeCurrency(uiState.homeCurrency)
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Trip") },
+            text = { Text("Delete \"${trip.destination}\"? Associated expenses will remain saved as general expenses.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        viewModel.deleteTrip(tripId)
+                        onNavigateBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralWarning)
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     if (showEditRateDialog) {
         EditTripExchangeRateDialog(
@@ -87,6 +146,7 @@ fun TripDetailScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text(trip.destination, fontWeight = FontWeight.Bold) },
@@ -96,10 +156,7 @@ fun TripDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        viewModel.deleteTrip(tripId)
-                        onNavigateBack()
-                    }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete Trip", tint = CoralWarning)
                     }
                 }
@@ -113,8 +170,7 @@ fun TripDetailScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header Banner
-            item {
+            item(key = "trip_header") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -146,8 +202,9 @@ fun TripDetailScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (trip.customExchangeRate != null) {
+                                val targetHome = trip.customExchangeRateHomeCurrency ?: uiState.homeCurrency
                                 Text(
-                                    text = "Fixed Rate: 1 ${trip.currency} = ${trip.customExchangeRate} ${uiState.homeCurrency}",
+                                    text = "Fixed Rate: 1 ${trip.currency} = ${trip.customExchangeRate} $targetHome",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                     color = EmeraldDark
                                 )
@@ -181,10 +238,7 @@ fun TripDetailScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("Total Trip Cost", style = MaterialTheme.typography.labelMedium)
                                 Text(
-                                    text = CurrencyUtils.formatAmount(
-                                        trip.totalSpentInHomeCurrency(uiState.homeCurrency),
-                                        uiState.homeCurrency
-                                    ),
+                                    text = CurrencyUtils.formatAmount(totalInHome, uiState.homeCurrency),
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = EmeraldDark)
                                 )
                             }
@@ -193,26 +247,37 @@ fun TripDetailScreen(
                 }
             }
 
-            // Generate Trip Expense Report Action
-            item {
+            item(key = "generate_report") {
                 Button(
                     onClick = {
-                        viewModel.createReportFromTrip(trip) { reportId ->
-                            onNavigateToReportDetail(reportId)
+                        if (!isGeneratingReport) {
+                            isGeneratingReport = true
+                            viewModel.createReportFromTrip(trip) { reportId ->
+                                isGeneratingReport = false
+                                if (reportId != null) {
+                                    onNavigateToReportDetail(reportId)
+                                } else {
+                                    Toast.makeText(context, "Unable to generate trip report", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     },
+                    enabled = !isGeneratingReport,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Description, contentDescription = null, tint = Color.Black)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generate Trip Expense Report", color = Color.Black, fontWeight = FontWeight.Bold)
+                    if (isGeneratingReport) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+                    } else {
+                        Icon(imageVector = Icons.Default.Description, contentDescription = null, tint = Color.Black)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Generate Trip Expense Report", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
-            // Included Receipts Section Header
-            item {
+            item(key = "receipts_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -231,9 +296,8 @@ fun TripDetailScreen(
                 }
             }
 
-            // Expense List
             if (trip.expenses.isEmpty()) {
-                item {
+                item(key = "empty_trip_expenses") {
                     Text(
                         text = "No receipts attached to this trip yet.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -241,7 +305,7 @@ fun TripDetailScreen(
                     )
                 }
             } else {
-                items(trip.expenses) { expense ->
+                items(items = trip.expenses, key = { it.id }) { expense ->
                     ExpenseCard(
                         expense = expense,
                         onClick = { onNavigateToEditExpense(expense.id) },
@@ -250,7 +314,7 @@ fun TripDetailScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(30.dp)) }
+            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(30.dp)) }
         }
     }
 }

@@ -1,18 +1,15 @@
 package com.spentflow.tracker.ui.screens.expenses
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,11 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -34,16 +29,16 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
@@ -56,8 +51,9 @@ fun ExpenseListScreen(
     onNavigateToAddExpense: (Long?, Long?) -> Unit,
     onReceiptScannedAutoFill: (OcrScanResult) -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    var showScannerModal by remember { mutableStateOf(false) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    var showScannerModal by rememberSaveable { mutableStateOf(false) }
 
     if (showScannerModal) {
         ReceiptScannerModal(
@@ -70,6 +66,7 @@ fun ExpenseListScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End) {
                 FloatingActionButton(
@@ -106,9 +103,9 @@ fun ExpenseListScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Search Bar
+            // Search Bar (immediate local echo, debounced filtering in ViewModel)
             OutlinedTextField(
-                value = uiState.searchQuery,
+                value = searchQuery,
                 onValueChange = { viewModel.onSearchQueryChanged(it) },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(text = "Search merchant, notes...") },
@@ -125,7 +122,7 @@ fun ExpenseListScreen(
 
             // Category Filter Bar
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
+                item(key = "all_categories") {
                     FilterChip(
                         selected = uiState.selectedCategory == null,
                         onClick = { viewModel.onCategoryFilterChanged(null) },
@@ -133,7 +130,7 @@ fun ExpenseListScreen(
                     )
                 }
 
-                items(ExpenseCategory.entries) { category ->
+                items(items = ExpenseCategory.entries, key = { it.name }) { category ->
                     FilterChip(
                         selected = uiState.selectedCategory == category,
                         onClick = {
@@ -149,41 +146,54 @@ fun ExpenseListScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Expenses List
-            if (uiState.filteredExpenses.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.Receipt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "No expenses found",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            when {
+                uiState.isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(uiState.filteredExpenses) { expense ->
-                        ExpenseCard(
-                            expense = expense,
-                            onClick = { onNavigateToAddExpense(expense.id, null) },
-                            homeCurrency = uiState.homeCurrency
-                        )
+                uiState.filteredExpenses.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.Receipt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "No expenses found",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    item { Spacer(modifier = Modifier.height(80.dp)) }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(items = uiState.filteredExpenses, key = { it.id }) { expense ->
+                            ExpenseCard(
+                                expense = expense,
+                                onClick = { onNavigateToAddExpense(expense.id, null) },
+                                homeCurrency = uiState.homeCurrency
+                            )
+                        }
+                        item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                    }
                 }
             }
         }

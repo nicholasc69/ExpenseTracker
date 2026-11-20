@@ -33,6 +33,20 @@ class ExpenseReceiptUrisTest {
     }
 
     @Test
+    fun testSpecialCharactersInReceiptUrisRoundTrip() {
+        val trickyUris = listOf(
+            "file:///receipts/[quoted]_\"front\"\\1.jpg",
+            "file:///receipts/back,2.jpg"
+        )
+        val serialized = Expense.serializeReceiptUris(trickyUris)
+        val deserialized = Expense.deserializeReceiptUris(serialized)
+        assertEquals(trickyUris, deserialized)
+
+        val singleBracketed = listOf("[weird]/receipt.jpg")
+        assertEquals(singleBracketed, Expense.deserializeReceiptUris(Expense.serializeReceiptUris(singleBracketed)))
+    }
+
+    @Test
     fun testLegacySingleReceiptUriDeserialization() {
         val legacyUri = "file:///data/user/0/com.spentflow.tracker/files/receipts/receipt_12345.jpg"
         val entity = ExpenseEntity(

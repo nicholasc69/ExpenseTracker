@@ -1,31 +1,49 @@
 package com.spentflow.tracker.utils
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
+import android.util.Log
+import com.spentflow.tracker.BuildConfig
 import com.spentflow.tracker.data.model.Expense
 import com.spentflow.tracker.data.model.Report
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileWriter
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
+import java.util.Locale
 
 object CsvExporter {
 
+    private const val TAG = "CsvExporter"
+
     fun generateCsvContent(report: Report, expenses: List<Expense>): String {
         val sb = StringBuilder()
+        val safeReportCurrency = escapeCsv(report.currency)
         sb.append("Report Title,Report Status,Submitter,Report Date\n")
-        sb.append("\"${escapeCsv(report.title)}\",\"${report.status.label}\",\"${escapeCsv(report.submitterName)}\",\"${DateUtils.formatDate(report.createdAt)}\"\n\n")
+        sb.append(
+            "\"${escapeCsv(report.title)}\"," +
+                "\"${escapeCsv(report.status.label)}\"," +
+                "\"${escapeCsv(report.submitterName)}\"," +
+                "\"${escapeCsv(DateUtils.formatDate(report.createdAt))}\"\n\n"
+        )
 
-        sb.append("Expense ID,Date,Merchant,Category,Original Amount,Currency,Converted Amount (${report.currency}),Reimbursable,Business,Payment Method,Notes,Receipt Attached\n")
+        sb.append(
+            "Expense ID,Date,Merchant,Category,Original Amount,Currency," +
+                "\"${escapeCsv("Converted Amount (${report.currency})")}\"," +
+                "Reimbursable,Business,Payment Method,Notes,Receipt Attached\n"
+        )
 
         for (expense in expenses) {
-            val convertedAmount = CurrencyUtils.convertCurrency(expense.amount, expense.currency, report.currency)
+            val convertedAmount = CurrencyUtils.roundMoney(
+                CurrencyUtils.convertCurrency(expense.amount, expense.currency, report.currency)
+            )
             sb.append("${expense.id},")
-            sb.append("\"${DateUtils.formatDate(expense.date)}\",")
+            sb.append("\"${escapeCsv(DateUtils.formatDate(expense.date))}\",")
             sb.append("\"${escapeCsv(expense.merchant)}\",")
             sb.append("\"${escapeCsv(expense.category.displayName)}\",")
-            sb.append("${expense.amount},")
-            sb.append("\"${expense.currency}\",")
-            sb.append("${String.format(java.util.Locale.US, "%.2f", convertedAmount)},")
+            sb.append("${String.format(Locale.US, "%.2f", expense.amount)},")
+            sb.append("\"${escapeCsv(expense.currency)}\",")
+            sb.append("${String.format(Locale.US, "%.2f", convertedAmount)},")
             sb.append("${if (expense.isReimbursable) "Yes" else "No"},")
             sb.append("${if (expense.isBusiness) "Yes" else "No"},")
             sb.append("\"${escapeCsv(expense.paymentMethod.label)}\",")
@@ -35,39 +53,52 @@ object CsvExporter {
 
         val total = report.totalAmount
         val reimbursable = report.reimbursableAmount
-        sb.append("\nTOTAL SPENT,${String.format(java.util.Locale.US, "%.2f", total)},${report.currency}\n")
-        sb.append("REIMBURSABLE TOTAL,${String.format(java.util.Locale.US, "%.2f", reimbursable)},${report.currency}\n")
+        sb.append("\nTOTAL SPENT,${String.format(Locale.US, "%.2f", total)},\"$safeReportCurrency\"\n")
+        sb.append("REIMBURSABLE TOTAL,${String.format(Locale.US, "%.2f", reimbursable)},\"$safeReportCurrency\"\n")
 
         return sb.toString()
     }
 
-    fun exportAndShareReportCsv(context: Context, report: Report, expenses: List<Expense>): File? {
-        return try {
-            val csvContent = generateCsvContent(report, expenses)
-            val fileName = "Expense_Report_${report.id}_${System.currentTimeMillis()}.csv"
-            val file = File(context.cacheDir, fileName)
-            
-            val writer = FileWriter(file)
-            writer.write(csvContent)
-            writer.flush()
-            writer.close()
+    suspend fun exportReportCsv(context: Context, report: Report, expenses: List<Expense>): File? =
+        withContext(Dispatchers.IO) {
+            try {
+                ReceiptImageStorage.cleanupStaleExports(context)
+                val csvContent = generateCsvContent(report, expenses)
+                val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                val fileName = "Expense_Report_${report.id}_${System.currentTimeMillis()}.csv"
+                val file = File(exportsDir, fileName)
 
-            file
-        } catch (e: Exception) {
-            android.util.Log.e("CsvExporter", "Failed to export report CSV: ${e.localizedMessage}")
-            null
+                FileOutputStream(file).use { fos ->
+                    OutputStreamWriter(fos, Charsets.UTF_8).use { writer ->
+                        writer.write(csvContent)
+                        writer.flush()
+                    }
+                }
+                file
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "Failed to export report CSV: ${e.javaClass.simpleName}")
+                }
+                null
+            }
         }
-    }
 
-    private fun escapeCsv(value: String): String {
-        val escaped = value.replace("\"", "\"\"")
-        return if (escaped.startsWith("=") || escaped.startsWith("+") ||
-            escaped.startsWith("-") || escaped.startsWith("@") ||
-            escaped.startsWith("\t") || escaped.startsWith("\r")
-        ) {
-            "'$escaped"
+    internal fun escapeCsv(value: String): String {
+        // Normalize embedded line breaks so cells stay single-line and cannot forge new rows
+        val normalized = value.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
+        val firstNonWhitespace = normalized.trimStart { it == ' ' || it == '\t' }
+        val startsWithFormulaTrigger = firstNonWhitespace.isNotEmpty() && (
+            firstNonWhitespace[0] == '=' ||
+                firstNonWhitespace[0] == '+' ||
+                firstNonWhitespace[0] == '-' ||
+                firstNonWhitespace[0] == '@'
+            )
+        val hasLeadingTabOrControl = normalized.isNotEmpty() && (normalized[0] == '\t' || normalized[0].code < 0x20)
+        val sanitized = if (startsWithFormulaTrigger || hasLeadingTabOrControl) {
+            "'$normalized"
         } else {
-            escaped
+            normalized
         }
+        return sanitized.replace("\"", "\"\"")
     }
 }

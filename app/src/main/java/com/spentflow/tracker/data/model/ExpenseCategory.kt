@@ -12,8 +12,16 @@ enum class ExpenseCategory(val displayName: String, val iconName: String) {
     OTHER("Other / General", "Category");
 
     companion object {
+        private val lookup: Map<String, ExpenseCategory> = buildMap {
+            for (item in ExpenseCategory.entries) {
+                put(item.name.uppercase(), item)
+                put(item.displayName.uppercase(), item)
+            }
+        }
+
         fun fromString(name: String?): ExpenseCategory {
-            return entries.find { it.name.equals(name, ignoreCase = true) || it.displayName.equals(name, ignoreCase = true) } ?: OTHER
+            if (name.isNullOrBlank()) return OTHER
+            return lookup[name.trim().uppercase()] ?: OTHER
         }
     }
 }

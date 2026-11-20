@@ -3,17 +3,18 @@ package com.spentflow.tracker.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -32,11 +33,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,7 +87,9 @@ fun ReceiptViewerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
             color = Color.Black
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -96,12 +107,14 @@ fun ReceiptViewerDialog(
                             text = merchantName,
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White)
                         )
-                        if (receiptUris.size > 1) {
-                            Text(
-                                text = "Photo ${pagerState.currentPage + 1} of ${receiptUris.size}",
-                                style = MaterialTheme.typography.labelMedium.copy(color = EmeraldPrimary)
-                            )
-                        }
+                        Text(
+                            text = if (receiptUris.size > 1) {
+                                "Photo ${pagerState.currentPage + 1} of ${receiptUris.size} • Pinch or double-tap to zoom"
+                            } else {
+                                "Pinch or double-tap to zoom"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(color = EmeraldPrimary)
+                        )
                     }
 
                     IconButton(onClick = onDismiss) {
@@ -119,18 +132,52 @@ fun ReceiptViewerDialog(
                 ) {
                     HorizontalPager(
                         state = pagerState,
+                        key = { page -> receiptUris[page] },
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
+                        var scale by remember(page) { mutableFloatStateOf(1f) }
+                        var offset by remember(page) { mutableStateOf(Offset.Zero) }
+                        val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
+                            scale = newScale
+                            offset = if (newScale > 1f) {
+                                offset + panChange
+                            } else {
+                                Offset.Zero
+                            }
+                        }
+
                         Card(
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.DarkGray),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(page) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (scale > 1f) {
+                                                scale = 1f
+                                                offset = Offset.Zero
+                                            } else {
+                                                scale = 2.5f
+                                            }
+                                        }
+                                    )
+                                }
+                                .transformable(state = transformState, enabled = scale > 1f)
                         ) {
                             AsyncImage(
                                 model = receiptUris[page],
                                 contentDescription = "Full Receipt Photo ${page + 1}",
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer(
+                                        scaleX = scale,
+                                        scaleY = scale,
+                                        translationX = offset.x,
+                                        translationY = offset.y
+                                    )
                             )
                         }
                     }
@@ -185,7 +232,10 @@ fun ReceiptViewerDialog(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                     ) {
-                        itemsIndexed(receiptUris) { index, uri ->
+                        itemsIndexed(
+                            items = receiptUris,
+                            key = { _, uri -> uri }
+                        ) { index, uri ->
                             val isSelected = index == pagerState.currentPage
                             Box(
                                 modifier = Modifier

@@ -27,8 +27,8 @@ import com.spentflow.tracker.utils.DateUtils
 fun ReportCard(
     report: Report,
     onClick: () -> Unit,
-    isCompact: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     Card(
         modifier = modifier
@@ -120,8 +120,12 @@ fun ReportCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
+                val submitterSuffix = report.submitterName
+                    .takeIf { it.isNotBlank() && it != "John Doe" }
+                    ?.let { " • By $it" }
+                    .orEmpty()
                 Text(
-                    text = "Created ${DateUtils.formatDate(report.createdAt)} • By ${report.submitterName}",
+                    text = "Created ${DateUtils.formatDate(report.createdAt)}$submitterSuffix",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )

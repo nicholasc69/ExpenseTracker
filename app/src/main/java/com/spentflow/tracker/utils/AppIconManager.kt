@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.annotation.DrawableRes
 import com.spentflow.tracker.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Launcher icon variants. Each maps to an `<activity-alias>` declared in AndroidManifest.xml.
@@ -47,10 +49,6 @@ enum class AppIconVariant(
 
 object AppIconManager {
 
-    /**
-     * Aliases are declared relative to the manifest namespace (com.spentflow.tracker),
-     * which can differ from the runtime applicationId (e.g. if a debug suffix is added).
-     */
     private const val ALIAS_PACKAGE = "com.spentflow.tracker"
 
     private fun componentFor(context: Context, variant: AppIconVariant) =
@@ -58,11 +56,17 @@ object AppIconManager {
 
     /** Returns the icon variant whose launcher alias is currently enabled. */
     fun getCurrentIcon(context: Context): AppIconVariant {
-        val pm = context.packageManager
-        val states = AppIconVariant.entries.associateWith { variant ->
-            pm.getComponentEnabledSetting(componentFor(context, variant))
-        }
-        return resolveCurrentIcon(states)
+        return runCatching {
+            val pm = context.applicationContext.packageManager
+            val states = AppIconVariant.entries.associateWith { variant ->
+                pm.getComponentEnabledSetting(componentFor(context, variant))
+            }
+            resolveCurrentIcon(states)
+        }.getOrDefault(AppIconVariant.FLOW_RECEIPT)
+    }
+
+    suspend fun getCurrentIconAsync(context: Context): AppIconVariant = withContext(Dispatchers.IO) {
+        getCurrentIcon(context)
     }
 
     /**
@@ -84,19 +88,26 @@ object AppIconManager {
      * Switches the launcher icon. The new alias is enabled *before* the others are disabled so
      * there is never a moment with no launcher entry.
      */
-    fun setIcon(context: Context, target: AppIconVariant) {
-        val pm = context.packageManager
-        pm.setComponentEnabledSetting(
-            componentFor(context, target),
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP
-        )
-        AppIconVariant.entries.filter { it != target }.forEach { other ->
+    fun setIcon(context: Context, target: AppIconVariant): Boolean {
+        return runCatching {
+            val pm = context.applicationContext.packageManager
             pm.setComponentEnabledSetting(
-                componentFor(context, other),
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                componentFor(context, target),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-        }
+            AppIconVariant.entries.filter { it != target }.forEach { other ->
+                pm.setComponentEnabledSetting(
+                    componentFor(context, other),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun setIconAsync(context: Context, target: AppIconVariant): Boolean = withContext(Dispatchers.IO) {
+        setIcon(context, target)
     }
 }

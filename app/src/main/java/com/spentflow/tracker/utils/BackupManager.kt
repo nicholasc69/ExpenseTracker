@@ -2,28 +2,40 @@ package com.spentflow.tracker.utils
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
+import androidx.room.withTransaction
+import com.spentflow.tracker.BuildConfig
 import com.spentflow.tracker.data.local.AppDatabase
 import com.spentflow.tracker.data.local.entity.ExpenseEntity
 import com.spentflow.tracker.data.local.entity.ReportEntity
 import com.spentflow.tracker.data.local.entity.TripEntity
+import com.spentflow.tracker.data.model.Expense
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
 import java.io.OutputStreamWriter
 
 class BackupManager(
-    private val database: AppDatabase
+    private val database: AppDatabase,
+    context: Context? = null
 ) {
+    private val appContext: Context? = context?.applicationContext
+
     suspend fun createBackupJson(): String = withContext(Dispatchers.IO) {
-        val trips = database.tripDao().getAllTripsSync()
-        val reports = database.reportDao().getAllReportsSync()
-        val expenses = database.expenseDao().getAllExpensesSync()
+        val (trips, reports, expenses) = database.withTransaction {
+            Triple(
+                database.tripDao().getAllTripsSync(),
+                database.reportDao().getAllReportsSync(),
+                database.expenseDao().getAllExpensesSync()
+            )
+        }
 
         val root = JSONObject()
-        root.put("version", 1)
+        root.put("version", CURRENT_BACKUP_VERSION)
         root.put("exportTimestamp", System.currentTimeMillis())
 
         val tripsArray = JSONArray()
@@ -36,7 +48,12 @@ class BackupManager(
             obj.put("endDate", trip.endDate)
             obj.put("currency", trip.currency)
             obj.put("status", trip.status)
-            trip.customExchangeRate?.let { obj.put("customExchangeRate", it) }
+            trip.customExchangeRate?.takeIf { it.isFinite() && it > 0.0 }?.let {
+                obj.put("customExchangeRate", it)
+            }
+            trip.customExchangeRateHomeCurrency?.let {
+                obj.put("customExchangeRateHomeCurrency", it)
+            }
             obj.put("createdAt", trip.createdAt)
             tripsArray.put(obj)
         }
@@ -76,15 +93,17 @@ class BackupManager(
             obj.put("isBusiness", exp.isBusiness)
             obj.put("paymentMethod", exp.paymentMethod)
             exp.receiptUri?.let { raw ->
-                obj.put("receiptUri", raw)
-                val uris = com.spentflow.tracker.data.model.Expense.deserializeReceiptUris(raw)
+                val uris = Expense.deserializeReceiptUris(raw)
                 if (uris.isNotEmpty()) {
                     val urisArray = JSONArray()
                     uris.forEach { urisArray.put(it) }
                     obj.put("receiptUris", urisArray)
+                    obj.put("receiptUri", raw)
                 }
             }
-            exp.receiptOcrConfidence?.let { obj.put("receiptOcrConfidence", it) }
+            exp.receiptOcrConfidence?.takeIf { it.isFinite() }?.let {
+                obj.put("receiptOcrConfidence", it)
+            }
             obj.put("isFlagged", exp.isFlagged)
             obj.put("flagReason", exp.flagReason)
             expensesArray.put(obj)
@@ -94,138 +113,313 @@ class BackupManager(
         return@withContext root.toString(2)
     }
 
-    suspend fun restoreBackupJson(jsonContent: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun restoreBackupJson(
+        jsonContent: String,
+        passphrase: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
+            val plainJson = if (BackupCrypto.isEncryptedBackup(jsonContent)) {
+                val pwd = passphrase?.takeIf { it.isNotEmpty() } ?: return@withContext false
+                BackupCrypto.decrypt(jsonContent, pwd)
+            } else {
+                jsonContent
+            }
+
+            val parsed = parseAndValidateBackup(plainJson, appContext) ?: return@withContext false
+
+            database.withTransaction {
+                database.expenseDao().deleteAll()
+                database.reportDao().deleteAll()
+                database.tripDao().deleteAll()
+
+                if (parsed.trips.isNotEmpty()) {
+                    database.tripDao().insertTrips(parsed.trips)
+                }
+                if (parsed.reports.isNotEmpty()) {
+                    database.reportDao().insertReports(parsed.reports)
+                }
+                if (parsed.expenses.isNotEmpty()) {
+                    database.expenseDao().insertExpenses(parsed.expenses)
+                }
+            }
+
+            true
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Backup restore failed: ${e.javaClass.simpleName}")
+            }
+            false
+        } catch (_: OutOfMemoryError) {
+            false
+        }
+    }
+
+    suspend fun exportBackupToUri(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val plainJson = createBackupJson()
+            val payload = if (!passphrase.isNullOrEmpty()) {
+                BackupCrypto.encrypt(plainJson, passphrase)
+            } else {
+                plainJson
+            }
+            val outputStream = context.contentResolver.openOutputStream(uri) ?: return@withContext false
+            outputStream.use { stream ->
+                OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->
+                    writer.write(payload)
+                    writer.flush()
+                }
+            }
+            true
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Backup export failed: ${e.javaClass.simpleName}")
+            }
+            false
+        }
+    }
+
+    suspend fun peekIsEncrypted(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val text = readBoundedUtf8(context, uri, MAX_PEEK_BYTES) ?: return@withContext false
+            BackupCrypto.isEncryptedBackup(text)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun restoreBackupFromUri(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val content = readBoundedUtf8(context, uri, MAX_BACKUP_BYTES) ?: return@withContext false
+            restoreBackupJson(content, passphrase)
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Backup restore from URI failed: ${e.javaClass.simpleName}")
+            }
+            false
+        } catch (_: OutOfMemoryError) {
+            false
+        }
+    }
+
+    private fun readBoundedUtf8(context: Context, uri: Uri, maxBytes: Int): String? {
+        val inputStream: InputStream = context.contentResolver.openInputStream(uri) ?: return null
+        return inputStream.use { stream ->
+            val buffer = ByteArray(8192)
+            val output = ByteArrayOutputStream()
+            var totalRead = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read == -1) break
+                totalRead += read
+                if (totalRead > maxBytes) {
+                    return null
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    internal data class ParsedBackup(
+        val trips: List<TripEntity>,
+        val reports: List<ReportEntity>,
+        val expenses: List<ExpenseEntity>
+    )
+
+    companion object {
+        private const val TAG = "BackupManager"
+        private const val CURRENT_BACKUP_VERSION = 2
+        private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024 // 25 MB
+        private const val MAX_PEEK_BYTES = 25 * 1024 * 1024
+
+        internal fun parseAndValidateBackup(jsonContent: String, context: Context?): ParsedBackup? {
+            if (jsonContent.isBlank()) return null
             val root = JSONObject(jsonContent)
-            val tripsArray = root.optJSONArray("trips") ?: JSONArray()
-            val reportsArray = root.optJSONArray("reports") ?: JSONArray()
-            val expensesArray = root.optJSONArray("expenses") ?: JSONArray()
 
-            val tripsList = mutableListOf<TripEntity>()
+            // Reject arbitrary unrelated JSON files (e.g. "{}") so restore never wipes data silently
+            val version = root.optInt("version", -1)
+            val hasRequiredStructure = version in 1..CURRENT_BACKUP_VERSION &&
+                root.has("trips") && !root.isNull("trips") &&
+                root.has("reports") && !root.isNull("reports") &&
+                root.has("expenses") && !root.isNull("expenses")
+            if (!hasRequiredStructure) return null
+
+            val tripsArray = root.optJSONArray("trips") ?: return null
+            val reportsArray = root.optJSONArray("reports") ?: return null
+            val expensesArray = root.optJSONArray("expenses") ?: return null
+
+            val now = System.currentTimeMillis()
+            val tripsList = ArrayList<TripEntity>(tripsArray.length())
+            val validTripIds = HashSet<Long>(tripsArray.length())
+
             for (i in 0 until tripsArray.length()) {
-                val obj = tripsArray.getJSONObject(i)
-                tripsList.add(
-                    TripEntity(
-                        id = obj.optLong("id", 0L),
-                        destination = obj.optString("destination", ""),
-                        purpose = obj.optString("purpose", ""),
-                        startDate = obj.optLong("startDate", System.currentTimeMillis()),
-                        endDate = obj.optLong("endDate", System.currentTimeMillis()),
-                        currency = obj.optString("currency", "USD"),
-                        status = obj.optString("status", "ACTIVE"),
-                        customExchangeRate = if (obj.has("customExchangeRate")) obj.optDouble("customExchangeRate") else null,
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                    )
-                )
-            }
+                val obj = tripsArray.optJSONObject(i) ?: return null
+                val id = obj.optLong("id", 0L)
+                val destination = obj.optString("destination", "").trim()
+                if (destination.isEmpty()) return null
 
-            val reportsList = mutableListOf<ReportEntity>()
-            for (i in 0 until reportsArray.length()) {
-                val obj = reportsArray.getJSONObject(i)
-                reportsList.add(
-                    ReportEntity(
-                        id = obj.optLong("id", 0L),
-                        title = obj.optString("title", ""),
-                        description = obj.optString("description", ""),
-                        status = obj.optString("status", "DRAFT"),
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        submittedAt = if (obj.has("submittedAt")) obj.optLong("submittedAt") else null,
-                        approvedAt = if (obj.has("approvedAt")) obj.optLong("approvedAt") else null,
-                        currency = obj.optString("currency", "USD"),
-                        submitterName = obj.optString("submitterName", "User"),
-                        approverComment = obj.optString("approverComment", ""),
-                        tripId = if (obj.has("tripId")) obj.optLong("tripId") else null
-                    )
-                )
-            }
-
-            val expensesList = mutableListOf<ExpenseEntity>()
-            for (i in 0 until expensesArray.length()) {
-                val obj = expensesArray.getJSONObject(i)
-                val restoredReceiptUri = if (obj.has("receiptUris")) {
-                    val arr = obj.optJSONArray("receiptUris")
-                    val list = mutableListOf<String>()
-                    if (arr != null) {
-                        for (j in 0 until arr.length()) {
-                            val item = arr.optString(j)
-                            if (item.isNotBlank()) list.add(item)
-                        }
-                    }
-                    com.spentflow.tracker.data.model.Expense.serializeReceiptUris(list)
-                } else if (obj.has("receiptUri")) {
-                    obj.optString("receiptUri")
+                val startDate = obj.optLong("startDate", now)
+                val endDate = obj.optLong("endDate", startDate).coerceAtLeast(startDate)
+                val rawRate = if (!obj.isNull("customExchangeRate")) {
+                    obj.optDouble("customExchangeRate", Double.NaN)
+                        .takeIf { it.isFinite() && it > 0.0 }
                 } else {
                     null
                 }
+                val rateHome = if (!obj.isNull("customExchangeRateHomeCurrency")) {
+                    sanitizeCurrencyOrNull(obj.optString("customExchangeRateHomeCurrency", ""))
+                } else {
+                    null
+                }
+
+                if (id > 0L) validTripIds.add(id)
+                tripsList.add(
+                    TripEntity(
+                        id = id,
+                        destination = destination,
+                        purpose = obj.optString("purpose", "").trim(),
+                        startDate = startDate,
+                        endDate = endDate,
+                        currency = sanitizeCurrency(obj.optString("currency", "USD")),
+                        status = obj.optString("status", "ACTIVE"),
+                        customExchangeRate = rawRate,
+                        customExchangeRateHomeCurrency = if (rawRate != null) rateHome else null,
+                        createdAt = obj.optLong("createdAt", now)
+                    )
+                )
+            }
+
+            val reportsList = ArrayList<ReportEntity>(reportsArray.length())
+            val validReportIds = HashSet<Long>(reportsArray.length())
+
+            for (i in 0 until reportsArray.length()) {
+                val obj = reportsArray.optJSONObject(i) ?: return null
+                val id = obj.optLong("id", 0L)
+                val title = obj.optString("title", "").trim()
+                if (title.isEmpty()) return null
+
+                val submittedAt = if (!obj.isNull("submittedAt")) obj.optLong("submittedAt") else null
+                val approvedAt = if (!obj.isNull("approvedAt")) obj.optLong("approvedAt") else null
+                val rawTripId = if (!obj.isNull("tripId")) obj.optLong("tripId", -1L).takeIf { it > 0L } else null
+                val safeTripId = rawTripId?.takeIf { it in validTripIds }
+                val rawSubmitter = obj.optString("submitterName", "").trim()
+                val rawStatus = obj.optString("status", "SAVED")
+
+                if (id > 0L) validReportIds.add(id)
+                reportsList.add(
+                    ReportEntity(
+                        id = id,
+                        title = title,
+                        description = obj.optString("description", ""),
+                        status = if (rawStatus == "DRAFT") "SAVED" else rawStatus,
+                        createdAt = obj.optLong("createdAt", now),
+                        submittedAt = submittedAt,
+                        approvedAt = approvedAt,
+                        currency = sanitizeCurrency(obj.optString("currency", "USD")),
+                        submitterName = if (rawSubmitter == "John Doe") "" else rawSubmitter,
+                        approverComment = obj.optString("approverComment", ""),
+                        tripId = safeTripId
+                    )
+                )
+            }
+
+            val allowedReceiptsDir = context?.let { File(it.filesDir, "receipts").canonicalFile }
+            val expensesList = ArrayList<ExpenseEntity>(expensesArray.length())
+
+            for (i in 0 until expensesArray.length()) {
+                val obj = expensesArray.optJSONObject(i) ?: return null
+                val amount = obj.optDouble("amount", Double.NaN)
+                if (!amount.isFinite() || amount < 0.0) return null
+
+                val rawUris = mutableListOf<String>()
+                if (!obj.isNull("receiptUris")) {
+                    val arr = obj.optJSONArray("receiptUris")
+                    if (arr != null) {
+                        for (j in 0 until arr.length()) {
+                            if (!arr.isNull(j)) {
+                                val item = arr.optString(j, "").trim()
+                                if (item.isNotEmpty()) rawUris.add(item)
+                            }
+                        }
+                    }
+                } else if (!obj.isNull("receiptUri")) {
+                    val single = obj.optString("receiptUri", "").trim()
+                    if (single.isNotEmpty()) {
+                        rawUris.addAll(Expense.deserializeReceiptUris(single))
+                    }
+                }
+
+                val safeUris = rawUris.filter { isSafeReceiptUri(it, allowedReceiptsDir) }
+                val restoredReceiptUri = Expense.serializeReceiptUris(safeUris)
+
+                val rawReportId = if (!obj.isNull("reportId")) obj.optLong("reportId", -1L).takeIf { it > 0L } else null
+                val rawTripId = if (!obj.isNull("tripId")) obj.optLong("tripId", -1L).takeIf { it > 0L } else null
+                val rawConfidence = if (!obj.isNull("receiptOcrConfidence")) {
+                    obj.optDouble("receiptOcrConfidence", Double.NaN)
+                        .takeIf { it.isFinite() }
+                        ?.toFloat()
+                        ?.coerceIn(0f, 1f)
+                } else {
+                    null
+                }
+
                 expensesList.add(
                     ExpenseEntity(
                         id = obj.optLong("id", 0L),
-                        merchant = obj.optString("merchant", ""),
-                        amount = obj.optDouble("amount", 0.0),
-                        currency = obj.optString("currency", "USD"),
+                        merchant = obj.optString("merchant", "").trim(),
+                        amount = amount,
+                        currency = sanitizeCurrency(obj.optString("currency", "USD")),
                         category = obj.optString("category", "OTHER"),
-                        date = obj.optLong("date", System.currentTimeMillis()),
+                        date = obj.optLong("date", now),
                         notes = obj.optString("notes", ""),
-                        reportId = if (obj.has("reportId")) obj.optLong("reportId") else null,
-                        tripId = if (obj.has("tripId")) obj.optLong("tripId") else null,
+                        reportId = rawReportId?.takeIf { it in validReportIds },
+                        tripId = rawTripId?.takeIf { it in validTripIds },
                         isReimbursable = obj.optBoolean("isReimbursable", true),
                         isBusiness = obj.optBoolean("isBusiness", true),
                         paymentMethod = obj.optString("paymentMethod", "PERSONAL_CASH"),
                         receiptUri = restoredReceiptUri,
-                        receiptOcrConfidence = if (obj.has("receiptOcrConfidence")) obj.optDouble("receiptOcrConfidence").toFloat() else null,
+                        receiptOcrConfidence = rawConfidence,
                         isFlagged = obj.optBoolean("isFlagged", false),
                         flagReason = obj.optString("flagReason", "")
                     )
                 )
             }
 
-            // Perform restoration in database
-            database.expenseDao().deleteAll()
-            database.reportDao().deleteAll()
-            database.tripDao().deleteAll()
-
-            database.tripDao().insertTrips(tripsList)
-            database.reportDao().insertReports(reportsList)
-            database.expenseDao().insertExpenses(expensesList)
-
-            return@withContext true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext false
+            return ParsedBackup(tripsList, reportsList, expensesList)
         }
-    }
 
-    suspend fun exportBackupToUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val json = createBackupJson()
-            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                OutputStreamWriter(outputStream).use { writer ->
-                    writer.write(json)
+        internal fun isSafeReceiptUri(uriString: String, allowedReceiptsDir: File?): Boolean {
+            if (!uriString.startsWith("file://")) return false
+            val rawPath = uriString.removePrefix("file://")
+            if (rawPath.isBlank() || rawPath.contains("..")) return false
+            if (allowedReceiptsDir == null) return true
+            return try {
+                val targetCanonical = File(rawPath).canonicalFile
+                val baseCanonical = allowedReceiptsDir.canonicalFile
+                val basePath = baseCanonical.path.let {
+                    if (it.endsWith(File.separator)) it else it + File.separator
                 }
+                targetCanonical.path.startsWith(basePath)
+            } catch (_: Exception) {
+                false
             }
-            return@withContext true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext false
         }
-    }
 
-    suspend fun restoreBackupFromUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val jsonBuilder = StringBuilder()
-            context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                BufferedReader(InputStreamReader(inputStream)).use { reader ->
-                    var line: String? = reader.readLine()
-                    while (line != null) {
-                        jsonBuilder.append(line)
-                        line = reader.readLine()
-                    }
-                }
-            }
-            return@withContext restoreBackupJson(jsonBuilder.toString())
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext false
+        private fun sanitizeCurrency(code: String): String {
+            return sanitizeCurrencyOrNull(code) ?: "USD"
+        }
+
+        private fun sanitizeCurrencyOrNull(code: String): String? {
+            val cleaned = code.trim().uppercase()
+            return if (cleaned.length == 3 && cleaned.all { it in 'A'..'Z' }) cleaned else null
         }
     }
 }

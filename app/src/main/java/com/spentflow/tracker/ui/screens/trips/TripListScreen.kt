@@ -1,10 +1,13 @@
 package com.spentflow.tracker.ui.screens.trips
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,27 +26,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.data.model.TripStatus
 import com.spentflow.tracker.ui.components.TripCard
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TripListScreen(
     viewModel: TripViewModel,
     onNavigateToTripDetail: (Long) -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showCreateDialog) {
         CreateTripDialog(
@@ -52,13 +57,18 @@ fun TripListScreen(
             onCreateTrip = { dest, purp, start, end, curr, customRate ->
                 viewModel.createTrip(dest, purp, start, end, curr, TripStatus.ACTIVE, customRate) { tripId ->
                     showCreateDialog = false
-                    onNavigateToTripDetail(tripId)
+                    if (tripId != null) {
+                        onNavigateToTripDetail(tripId)
+                    } else {
+                        Toast.makeText(context, "Unable to create trip", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showCreateDialog = true },
@@ -88,9 +98,9 @@ fun TripListScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Filter Chips
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FilterChip(
@@ -130,14 +140,14 @@ fun TripListScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(uiState.filteredTrips) { trip ->
+                    items(items = uiState.filteredTrips, key = { it.id }) { trip ->
                         TripCard(
                             trip = trip,
                             onClick = { onNavigateToTripDetail(trip.id) },
                             homeCurrency = uiState.homeCurrency
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(80.dp)) }
+                    item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
                 }
             }
         }

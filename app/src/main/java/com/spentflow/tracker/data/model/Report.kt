@@ -12,17 +12,21 @@ data class Report(
     val submittedAt: Long? = null,
     val approvedAt: Long? = null,
     val currency: String = "USD",
-    val submitterName: String = "John Doe",
+    val submitterName: String = "",
     val approverComment: String = "",
     val tripId: Long? = null,
     val expenses: List<Expense> = emptyList()
 ) {
     val totalAmount: Double
-        get() = expenses.sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, currency) }
+        get() = CurrencyUtils.roundMoney(
+            expenses.sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, currency) }
+        )
 
     val reimbursableAmount: Double
-        get() = expenses.filter { it.isReimbursable }
-            .sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, currency) }
+        get() = CurrencyUtils.roundMoney(
+            expenses.filter { it.isReimbursable }
+                .sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, currency) }
+        )
 
     val expenseCount: Int
         get() = expenses.size
@@ -33,14 +37,14 @@ data class Report(
     fun toEntity(): ReportEntity {
         return ReportEntity(
             id = id,
-            title = title,
+            title = title.trim(),
             description = description,
             status = status.name,
             createdAt = createdAt,
             submittedAt = submittedAt,
             approvedAt = approvedAt,
-            currency = currency,
-            submitterName = submitterName,
+            currency = currency.trim().uppercase(),
+            submitterName = submitterName.trim(),
             approverComment = approverComment,
             tripId = tripId
         )

@@ -1,6 +1,8 @@
 package com.spentflow.tracker.ui.screens.expenses
 
-import android.net.Uri
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,11 +27,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
@@ -36,10 +39,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -50,14 +57,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +76,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
@@ -80,14 +92,13 @@ import com.spentflow.tracker.ui.components.TripSelector
 import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
 import com.spentflow.tracker.ui.theme.CoralWarning
-import com.spentflow.tracker.ui.theme.EmeraldPrimary
+import com.spentflow.tracker.utils.CameraCaptureHelper
 import com.spentflow.tracker.utils.DateUtils
-import com.spentflow.tracker.utils.OcrScanResult
 import com.spentflow.tracker.utils.ReceiptImageStorage
+import com.spentflow.tracker.utils.SafeTakePictureContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -95,7 +106,6 @@ fun AddEditExpenseScreen(
     expenseId: Long?,
     prefilledReportId: Long?,
     prefilledTripId: Long? = null,
-    prefilledOcrResult: OcrScanResult?,
     viewModel: ExpenseViewModel,
     tripViewModel: TripViewModel? = null,
     reportViewModel: ReportViewModel? = null,
@@ -104,35 +114,89 @@ fun AddEditExpenseScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var merchant by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var currencyCode by remember { mutableStateOf("USD") }
-    var category by remember { mutableStateOf(ExpenseCategory.FOOD_DINING) }
-    var dateTimestamp by remember { mutableStateOf(System.currentTimeMillis()) }
-    var notes by remember { mutableStateOf("") }
-    var selectedReportId by remember { mutableStateOf<Long?>(prefilledReportId) }
-    var selectedTripId by remember { mutableStateOf<Long?>(prefilledTripId) }
-    var isReimbursable by remember { mutableStateOf(true) }
-    var isBusiness by remember { mutableStateOf(true) }
-    var paymentMethod by remember { mutableStateOf(PaymentMethod.PERSONAL_CASH) }
-    var receiptUris by remember { mutableStateOf<List<String>>(emptyList()) }
-    var ocrConfidence by remember { mutableStateOf<Float?>(null) }
+    var hasLoadedInitial by rememberSaveable(expenseId) { mutableStateOf(false) }
+    var merchant by rememberSaveable(expenseId) { mutableStateOf("") }
+    var amountText by rememberSaveable(expenseId) { mutableStateOf("") }
+    var currencyCode by rememberSaveable(expenseId) { mutableStateOf("USD") }
+    var categoryName by rememberSaveable(expenseId) { mutableStateOf(ExpenseCategory.FOOD_DINING.name) }
+    var dateTimestamp by rememberSaveable(expenseId) { mutableLongStateOf(System.currentTimeMillis()) }
+    var notes by rememberSaveable(expenseId) { mutableStateOf("") }
+    var selectedReportId by rememberSaveable(expenseId) { mutableStateOf(prefilledReportId) }
+    var selectedTripId by rememberSaveable(expenseId) { mutableStateOf(prefilledTripId) }
+    var isReimbursable by rememberSaveable(expenseId) { mutableStateOf(true) }
+    var isBusiness by rememberSaveable(expenseId) { mutableStateOf(true) }
+    var paymentMethodName by rememberSaveable(expenseId) { mutableStateOf(PaymentMethod.PERSONAL_CASH.name) }
+    var receiptUris by rememberSaveable(expenseId) { mutableStateOf<List<String>>(emptyList()) }
+    var ocrConfidence by rememberSaveable(expenseId) { mutableStateOf<Float?>(null) }
 
-    var showScannerModal by remember { mutableStateOf(false) }
-    var viewerInitialIndex by remember { mutableStateOf<Int?>(null) }
-    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val category = ExpenseCategory.fromString(categoryName)
+    val paymentMethod = PaymentMethod.fromString(paymentMethodName)
+
+    var showScannerModal by rememberSaveable { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var viewerInitialIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var tempCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    var didApplyTripCurrency by rememberSaveable(expenseId) { mutableStateOf(false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
+        contract = SafeTakePictureContract()
     ) { success ->
-        val capturedUri = tempCameraUri
-        if (success && capturedUri != null) {
+        val capturedUri = tempCameraUriString?.toUri()
+        tempCameraUriString = null
+        if (capturedUri != null) {
             scope.launch {
-                val savedUri = withContext(Dispatchers.IO) {
-                    ReceiptImageStorage.saveReceiptImageLocally(context, capturedUri)
+                val hasData = success && CameraCaptureHelper.hasNonEmptyContent(context, capturedUri)
+                if (hasData) {
+                    val savedUri = withContext(Dispatchers.IO) {
+                        ReceiptImageStorage.saveReceiptImageLocally(context, capturedUri)
+                    }
+                    if (savedUri != null) {
+                        receiptUris = (receiptUris + savedUri).distinct()
+                    } else {
+                        Toast.makeText(context, "Unable to save captured photo", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    CameraCaptureHelper.deleteTempCaptureIfEmpty(context, capturedUri)
+                    if (success) {
+                        Toast.makeText(context, "Camera photo was empty. Please try again.", Toast.LENGTH_SHORT).show()
+                    }
                 }
-                receiptUris = (receiptUris + savedUri).distinct()
             }
+        }
+    }
+
+    fun launchCameraCapture() {
+        scope.launch {
+            val uri = CameraCaptureHelper.createTempReceiptUri(context)
+            if (uri == null) {
+                Toast.makeText(context, "Unable to prepare camera photo file", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            tempCameraUriString = uri.toString()
+            try {
+                cameraLauncher.launch(uri)
+            } catch (_: ActivityNotFoundException) {
+                tempCameraUriString = null
+                Toast.makeText(context, "No camera app found on this device", Toast.LENGTH_SHORT).show()
+            } catch (_: SecurityException) {
+                tempCameraUriString = null
+                Toast.makeText(context, "Camera permission denied", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                tempCameraUriString = null
+                Toast.makeText(context, "Unable to open camera: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            Toast.makeText(context, "Camera permission is required to capture receipt photos", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -144,61 +208,120 @@ fun AddEditExpenseScreen(
                 val savedUris = withContext(Dispatchers.IO) {
                     ReceiptImageStorage.saveReceiptImagesLocally(context, uris)
                 }
-                receiptUris = (receiptUris + savedUris).distinct()
+                if (savedUris.isNotEmpty()) {
+                    receiptUris = (receiptUris + savedUris).distinct()
+                } else {
+                    Toast.makeText(context, "Unable to import selected image(s)", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     fun launchDirectCamera() {
-        val tempFile = File.createTempFile("receipt_capture_", ".jpg", context.cacheDir)
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            tempFile
-        )
-        tempCameraUri = uri
-        cameraLauncher.launch(uri)
+        if (CameraCaptureHelper.hasCameraPermission(context)) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
-    val tripsUiState = tripViewModel?.uiState?.collectAsState()
-    val reportsUiState = reportViewModel?.uiState?.collectAsState()
+    val tripsUiState = tripViewModel?.uiState?.collectAsStateWithLifecycle()
+    val reportsUiState = reportViewModel?.uiState?.collectAsStateWithLifecycle()
 
     LaunchedEffect(expenseId) {
+        if (hasLoadedInitial) return@LaunchedEffect
         if (expenseId != null && expenseId > 0) {
             val existing = viewModel.getExpenseById(expenseId)
             if (existing != null) {
                 merchant = existing.merchant
                 amountText = existing.amount.toString()
                 currencyCode = existing.currency
-                category = existing.category
+                categoryName = existing.category.name
                 dateTimestamp = existing.date
                 notes = existing.notes
                 selectedReportId = existing.reportId
                 selectedTripId = existing.tripId
                 isReimbursable = existing.isReimbursable
                 isBusiness = existing.isBusiness
-                paymentMethod = existing.paymentMethod
+                paymentMethodName = existing.paymentMethod.name
                 receiptUris = existing.receiptUris
                 ocrConfidence = existing.receiptOcrConfidence
             }
-        } else if (prefilledOcrResult != null) {
-            merchant = prefilledOcrResult.merchantName
-            amountText = prefilledOcrResult.amount.toString()
-            currencyCode = prefilledOcrResult.currency
-            category = prefilledOcrResult.category
-            paymentMethod = prefilledOcrResult.paymentMethod
-            ocrConfidence = prefilledOcrResult.confidenceScore
-            receiptUris = prefilledOcrResult.receiptUris
+            hasLoadedInitial = true
+        } else {
+            val pendingOcr = viewModel.consumePendingOcrResult()
+            if (pendingOcr != null) {
+                merchant = pendingOcr.merchantName
+                amountText = if (pendingOcr.amount > 0.0) pendingOcr.amount.toString() else ""
+                currencyCode = pendingOcr.currency
+                categoryName = pendingOcr.category.name
+                paymentMethodName = pendingOcr.paymentMethod.name
+                pendingOcr.extractedDateMillis?.let { dateTimestamp = it }
+                ocrConfidence = pendingOcr.confidenceScore
+                receiptUris = pendingOcr.receiptUris
+                didApplyTripCurrency = true
+            }
+            hasLoadedInitial = true
         }
     }
 
-    LaunchedEffect(selectedTripId, tripsUiState?.value?.trips) {
-        if (expenseId == null && selectedTripId != null && prefilledOcrResult == null) {
+    LaunchedEffect(selectedTripId) {
+        if (expenseId == null && selectedTripId != null && !didApplyTripCurrency) {
             val prefilledTrip = tripsUiState?.value?.trips?.find { it.id == selectedTripId }
             if (prefilledTrip != null) {
                 currencyCode = prefilledTrip.currency
+                didApplyTripCurrency = true
             }
         }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateTimestamp)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { dateTimestamp = it }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showDeleteConfirm && expenseId != null && expenseId > 0) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Expense") },
+            text = { Text("Are you sure you want to permanently delete this expense and its attached receipt photos?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        viewModel.deleteExpenseById(expenseId)
+                        onNavigateBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralWarning)
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showScannerModal) {
@@ -206,11 +329,12 @@ fun AddEditExpenseScreen(
             onDismiss = { showScannerModal = false },
             onReceiptScanned = { result ->
                 showScannerModal = false
-                merchant = result.merchantName
-                amountText = result.amount.toString()
+                if (result.merchantName.isNotBlank()) merchant = result.merchantName
+                if (result.amount > 0.0) amountText = result.amount.toString()
                 currencyCode = result.currency
-                category = result.category
-                paymentMethod = result.paymentMethod
+                categoryName = result.category.name
+                paymentMethodName = result.paymentMethod.name
+                result.extractedDateMillis?.let { dateTimestamp = it }
                 ocrConfidence = result.confidenceScore
                 receiptUris = (receiptUris + result.receiptUris).distinct()
             }
@@ -220,16 +344,20 @@ fun AddEditExpenseScreen(
     if (viewerInitialIndex != null && receiptUris.isNotEmpty()) {
         ReceiptViewerDialog(
             receiptUris = receiptUris,
-            initialIndex = viewerInitialIndex!!,
+            initialIndex = viewerInitialIndex!!.coerceIn(0, receiptUris.lastIndex),
             merchantName = merchant.ifBlank { "Receipt Photos" },
             onDismiss = { viewerInitialIndex = null }
         )
     }
 
-    val amountDouble = amountText.toDoubleOrNull() ?: 0.0
-    val showPolicyWarning = amountDouble > 150.0 && receiptUris.isEmpty()
+    val parsedAmount = amountText.trim().toDoubleOrNull()
+    val isAmountValid = parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0 && parsedAmount < 100_000_000.0
+    val amountError = amountText.isNotBlank() && !isAmountValid
+    val validAmountValue = if (isAmountValid) parsedAmount!! else 0.0
+    val showPolicyWarning = validAmountValue > 150.0 && receiptUris.isEmpty()
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = {
@@ -245,12 +373,7 @@ fun AddEditExpenseScreen(
                 },
                 actions = {
                     if (expenseId != null && expenseId > 0) {
-                        IconButton(
-                            onClick = {
-                                viewModel.deleteExpenseById(expenseId)
-                                onNavigateBack()
-                            }
-                        ) {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete", tint = CoralWarning)
                         }
                     }
@@ -305,7 +428,7 @@ fun AddEditExpenseScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Receipt Photos Section (Multi-photo capture, preview & management)
+            // Receipt Photos Section
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -351,7 +474,13 @@ fun AddEditExpenseScreen(
                             }
 
                             OutlinedButton(
-                                onClick = { galleryLauncher.launch("image/*") },
+                                onClick = {
+                                    try {
+                                        galleryLauncher.launch("image/*")
+                                    } catch (_: ActivityNotFoundException) {
+                                        Toast.makeText(context, "No gallery app found on this device", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(
@@ -371,7 +500,10 @@ fun AddEditExpenseScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            itemsIndexed(receiptUris) { index, uri ->
+                            itemsIndexed(
+                                items = receiptUris,
+                                key = { _, uri -> uri }
+                            ) { index, uri ->
                                 Box(
                                     modifier = Modifier
                                         .size(width = 96.dp, height = 120.dp)
@@ -390,7 +522,6 @@ fun AddEditExpenseScreen(
                                         modifier = Modifier.fillMaxSize()
                                     )
 
-                                    // Page label badge
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
@@ -414,7 +545,6 @@ fun AddEditExpenseScreen(
                                         )
                                     }
 
-                                    // Delete photo button
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
@@ -423,7 +553,7 @@ fun AddEditExpenseScreen(
                                             .clip(CircleShape)
                                             .background(CoralWarning)
                                             .clickable {
-                                                receiptUris = receiptUris.toMutableList().also { it.removeAt(index) }
+                                                receiptUris = receiptUris - uri
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -459,13 +589,18 @@ fun AddEditExpenseScreen(
             // Amount & Currency Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
                     label = { Text("Amount *") },
                     placeholder = { Text("0.00") },
+                    isError = amountError,
+                    supportingText = if (amountError) {
+                        { Text("Enter a valid positive amount") }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true
@@ -473,10 +608,29 @@ fun AddEditExpenseScreen(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                CurrencyDropdown(
-                    selectedCurrencyCode = currencyCode,
-                    onCurrencySelected = { currencyCode = it.code }
+                Box(modifier = Modifier.padding(top = 8.dp)) {
+                    CurrencyDropdown(
+                        selectedCurrencyCode = currencyCode,
+                        onCurrencySelected = { currencyCode = it.code }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Expense Date Picker Row
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CalendarToday,
+                    contentDescription = "Select Date",
+                    modifier = Modifier.size(18.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Expense Date: ${DateUtils.formatDate(dateTimestamp)}")
             }
 
             // Policy Warning Alert Banner
@@ -535,7 +689,7 @@ fun AddEditExpenseScreen(
                 ExpenseCategory.entries.forEach { cat ->
                     FilterChip(
                         selected = category == cat,
-                        onClick = { category = cat },
+                        onClick = { categoryName = cat.name },
                         label = { Text(cat.displayName) },
                         leadingIcon = if (category == cat) {
                             { Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
@@ -552,11 +706,14 @@ fun AddEditExpenseScreen(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 PaymentMethod.entries.forEach { method ->
                     FilterChip(
                         selected = paymentMethod == method,
-                        onClick = { paymentMethod = method },
+                        onClick = { paymentMethodName = method.name },
                         label = { Text(method.label) }
                     )
                 }
@@ -570,7 +727,7 @@ fun AddEditExpenseScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Reimbursable Expense",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
@@ -591,7 +748,7 @@ fun AddEditExpenseScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Business Expense",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
@@ -604,8 +761,6 @@ fun AddEditExpenseScreen(
                 }
                 Switch(checked = isBusiness, onCheckedChange = { isBusiness = it })
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
 
             // Report Selector
             if (reportsUiState != null && reportsUiState.value.reports.isNotEmpty()) {
@@ -631,18 +786,20 @@ fun AddEditExpenseScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            // Save Button
+            // Save Button (with double-submit guard)
             Button(
                 onClick = {
-                    if (merchant.isNotBlank() && amountDouble > 0) {
+                    val trimmedMerchant = merchant.trim()
+                    if (!isSaving && trimmedMerchant.isNotEmpty() && isAmountValid) {
+                        isSaving = true
                         viewModel.saveExpense(
                             id = expenseId ?: 0L,
-                            merchant = merchant,
-                            amount = amountDouble,
+                            merchant = trimmedMerchant,
+                            amount = validAmountValue,
                             currency = currencyCode,
                             category = category,
                             date = dateTimestamp,
-                            notes = notes,
+                            notes = notes.trim(),
                             reportId = selectedReportId,
                             tripId = selectedTripId,
                             isReimbursable = isReimbursable,
@@ -650,20 +807,31 @@ fun AddEditExpenseScreen(
                             paymentMethod = paymentMethod,
                             receiptUris = receiptUris,
                             ocrConfidence = ocrConfidence,
-                            onComplete = { onNavigateBack() }
+                            onComplete = { savedId ->
+                                isSaving = false
+                                if (savedId != null) {
+                                    onNavigateBack()
+                                } else {
+                                    Toast.makeText(context, "Unable to save expense", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         )
                     }
                 },
-                enabled = merchant.isNotBlank() && amountDouble > 0,
+                enabled = !isSaving && merchant.isNotBlank() && isAmountValid,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text(
-                    text = if (expenseId != null && expenseId > 0) "Save Changes" else "Save Expense",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
+                if (isSaving) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        text = if (expenseId != null && expenseId > 0) "Save Changes" else "Save Expense",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(40.dp))

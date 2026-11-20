@@ -2,10 +2,9 @@ package com.spentflow.tracker.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.spentflow.tracker.data.local.entity.ReportEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -17,10 +16,13 @@ interface ReportDao {
     @Query("SELECT * FROM reports WHERE id = :id")
     suspend fun getReportById(id: Long): ReportEntity?
 
+    @Query("SELECT * FROM reports WHERE id = :id")
+    fun getReportByIdFlow(id: Long): Flow<ReportEntity?>
+
     @Query("SELECT * FROM reports WHERE status = :status ORDER BY createdAt DESC")
     fun getReportsByStatus(status: String): Flow<List<ReportEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertReport(report: ReportEntity): Long
 
     @Update
@@ -29,10 +31,16 @@ interface ReportDao {
     @Delete
     suspend fun deleteReport(report: ReportEntity)
 
-    @Query("UPDATE reports SET status = :status, submittedAt = :submittedAt WHERE id = :reportId")
-    suspend fun updateReportStatus(reportId: Long, status: String, submittedAt: Long? = System.currentTimeMillis())
+    @Query("DELETE FROM reports WHERE id = :reportId")
+    suspend fun deleteReportById(reportId: Long)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("UPDATE reports SET tripId = NULL WHERE tripId = :tripId")
+    suspend fun unassignReportsFromTrip(tripId: Long)
+
+    @Query("UPDATE reports SET status = :status, submittedAt = :submittedAt WHERE id = :reportId")
+    suspend fun updateReportStatus(reportId: Long, status: String, submittedAt: Long?)
+
+    @Upsert
     suspend fun insertReports(reports: List<ReportEntity>)
 
     @Query("SELECT * FROM reports")

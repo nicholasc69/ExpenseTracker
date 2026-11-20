@@ -1,16 +1,17 @@
-# SpentFlow ProGuard & Code Obfuscation Rules
+# SpentFlow ProGuard & R8 Rules
 
 # Room Database Rules
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
 
-# Keep Entities and Data Models from being obfuscated/renamed
--keep class com.spentflow.tracker.data.local.entity.** { *; }
--keep class com.spentflow.tracker.data.model.** { *; }
+# ML Kit On-Device Text Recognition (defensive keep for JNI / reflection)
+-keep class com.google.mlkit.vision.text.** { *; }
+-dontwarn com.google.mlkit.**
 
-# Google Generative AI & ML Kit Rules
--keep class com.google.ai.client.generativeai.** { *; }
--keep class com.google.mlkit.vision.** { *; }
-
-# Gson / JSON Deserialization Rules
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+# Strip verbose/debug/info/warning logs in release builds
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+}

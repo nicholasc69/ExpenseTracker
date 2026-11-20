@@ -31,12 +31,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +62,8 @@ fun DashboardScreen(
     onNavigateToCreateReport: () -> Unit,
     onReceiptScannedAutoFill: (OcrScanResult) -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    var showScannerModal by remember { mutableStateOf(false) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showScannerModal by rememberSaveable { mutableStateOf(false) }
 
     if (showScannerModal) {
         ReceiptScannerModal(
@@ -264,7 +263,7 @@ fun DashboardScreen(
                 }
             }
         } else {
-            items(uiState.activeReports) { report ->
+            items(items = uiState.activeReports, key = { it.id }) { report ->
                 ReportCard(
                     report = report,
                     onClick = { onNavigateToReportDetail(report.id) }
@@ -303,7 +302,7 @@ fun DashboardScreen(
             }
         }
 
-        items(uiState.recentExpenses) { expense ->
+        items(items = uiState.recentExpenses, key = { it.id }) { expense ->
             ExpenseCard(
                 expense = expense,
                 onClick = { onNavigateToAddExpense(expense.id, null) },

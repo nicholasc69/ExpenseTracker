@@ -2,10 +2,9 @@ package com.spentflow.tracker.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.spentflow.tracker.data.local.entity.TripEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -17,7 +16,10 @@ interface TripDao {
     @Query("SELECT * FROM trips WHERE id = :id")
     suspend fun getTripById(id: Long): TripEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM trips WHERE id = :id")
+    fun getTripByIdFlow(id: Long): Flow<TripEntity?>
+
+    @Upsert
     suspend fun insertTrip(trip: TripEntity): Long
 
     @Update
@@ -29,7 +31,7 @@ interface TripDao {
     @Query("DELETE FROM trips WHERE id = :id")
     suspend fun deleteTripById(id: Long)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertTrips(trips: List<TripEntity>)
 
     @Query("SELECT * FROM trips")

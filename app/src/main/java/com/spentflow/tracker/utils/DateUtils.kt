@@ -1,33 +1,30 @@
 package com.spentflow.tracker.utils
 
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object DateUtils {
-    private val dateFormatFull = SimpleDateFormat("MMM dd, yyyy", Locale.US)
-    private val dateFormatShort = SimpleDateFormat("MMM dd", Locale.US)
-    private val timeFormat = SimpleDateFormat("h:mm a", Locale.US)
-    private val yearMonthFormat = SimpleDateFormat("yyyy-MM", Locale.US)
-    private val monthNameFormat = SimpleDateFormat("MMM yyyy", Locale.US)
+    private val dateFormatFull: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.US)
+    private val dateFormatShort: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd", Locale.US)
+    private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val yearMonthFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+    private val monthNameFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 
-    fun formatDate(timestamp: Long): String {
-        return dateFormatFull.format(Date(timestamp))
+    private fun format(timestamp: Long, formatter: DateTimeFormatter): String {
+        return Instant.ofEpochMilli(timestamp)
+            .atZone(ZoneId.systemDefault())
+            .format(formatter)
     }
 
-    fun formatDateShort(timestamp: Long): String {
-        return dateFormatShort.format(Date(timestamp))
-    }
+    fun formatDate(timestamp: Long): String = format(timestamp, dateFormatFull)
 
-    fun formatTime(timestamp: Long): String {
-        return timeFormat.format(Date(timestamp))
-    }
+    fun formatDateShort(timestamp: Long): String = format(timestamp, dateFormatShort)
 
-    fun formatYearMonthKey(timestamp: Long): String {
-        return yearMonthFormat.format(Date(timestamp))
-    }
+    fun formatTime(timestamp: Long): String = format(timestamp, timeFormat)
 
-    fun formatMonthName(timestamp: Long): String {
-        return monthNameFormat.format(Date(timestamp))
-    }
+    fun formatYearMonthKey(timestamp: Long): String = format(timestamp, yearMonthFormat)
+
+    fun formatMonthName(timestamp: Long): String = format(timestamp, monthNameFormat)
 }

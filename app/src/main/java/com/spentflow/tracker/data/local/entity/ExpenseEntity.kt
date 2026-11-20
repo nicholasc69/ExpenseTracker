@@ -13,9 +13,23 @@ import androidx.room.PrimaryKey
             parentColumns = ["id"],
             childColumns = ["reportId"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tripId"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
-    indices = [Index(value = ["reportId"]), Index(value = ["tripId"])]
+    indices = [
+        Index(value = ["reportId"]),
+        Index(value = ["tripId"]),
+        Index(value = ["date"]),
+        Index(value = ["reportId", "date"]),
+        Index(value = ["tripId", "date"]),
+        Index(value = ["category"]),
+        Index(value = ["isReimbursable"])
+    ]
 )
 data class ExpenseEntity(
     @PrimaryKey(autoGenerate = true)

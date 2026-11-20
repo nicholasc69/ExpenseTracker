@@ -5,11 +5,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FlightTakeoff
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -18,10 +20,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -45,10 +45,6 @@ import com.spentflow.tracker.ui.screens.reports.ReportListScreen
 import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.settings.SettingsScreen
 import com.spentflow.tracker.ui.screens.settings.SettingsViewModel
-import com.spentflow.tracker.utils.OcrScanResult
-
-import androidx.compose.material.icons.filled.FlightTakeoff
-import androidx.compose.material.icons.outlined.FlightTakeoff
 import com.spentflow.tracker.ui.screens.trips.TripDetailScreen
 import com.spentflow.tracker.ui.screens.trips.TripListScreen
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
@@ -69,6 +65,15 @@ val bottomNavItems = listOf(
     BottomNavItem("Settings", Screen.Settings.route, Icons.Filled.Settings, Icons.Outlined.Settings)
 )
 
+private val BOTTOM_BAR_ROUTES = setOf(
+    Screen.Dashboard.route,
+    Screen.ExpenseList.route,
+    Screen.TripList.route,
+    Screen.ReportList.route,
+    Screen.Analytics.route,
+    Screen.Settings.route
+)
+
 @Composable
 fun AppNavigation(
     dashboardViewModel: DashboardViewModel,
@@ -81,17 +86,17 @@ fun AppNavigation(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    val showBottomBar = currentRoute in BOTTOM_BAR_ROUTES
 
-    var pendingOcrResult by remember { mutableStateOf<OcrScanResult?>(null) }
-
-    val showBottomBar = currentRoute in listOf(
-        Screen.Dashboard.route,
-        Screen.ExpenseList.route,
-        Screen.TripList.route,
-        Screen.ReportList.route,
-        Screen.Analytics.route,
-        Screen.Settings.route
-    )
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -101,15 +106,7 @@ fun AppNavigation(
                         val selected = currentRoute == item.route
                         NavigationBarItem(
                             selected = selected,
-                            onClick = {
-                                navController.navigate(item.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { navigateToTab(item.route) },
                             icon = {
                                 Icon(
                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
@@ -132,16 +129,17 @@ fun AppNavigation(
                 DashboardScreen(
                     viewModel = dashboardViewModel,
                     onNavigateToAddExpense = { expenseId, reportId ->
+                        expenseViewModel.setPendingOcrResult(null)
                         navController.navigate(Screen.AddEditExpense.createRoute(expenseId, reportId, null))
                     },
-                    onNavigateToExpenseList = { navController.navigate(Screen.ExpenseList.route) },
-                    onNavigateToReportList = { navController.navigate(Screen.ReportList.route) },
+                    onNavigateToExpenseList = { navigateToTab(Screen.ExpenseList.route) },
+                    onNavigateToReportList = { navigateToTab(Screen.ReportList.route) },
                     onNavigateToReportDetail = { reportId ->
                         navController.navigate(Screen.ReportDetail.createRoute(reportId))
                     },
                     onNavigateToCreateReport = { navController.navigate(Screen.CreateReport.route) },
                     onReceiptScannedAutoFill = { ocrResult ->
-                        pendingOcrResult = ocrResult
+                        expenseViewModel.setPendingOcrResult(ocrResult)
                         navController.navigate(Screen.AddEditExpense.createRoute(null, null, null))
                     }
                 )
@@ -151,10 +149,11 @@ fun AppNavigation(
                 ExpenseListScreen(
                     viewModel = expenseViewModel,
                     onNavigateToAddExpense = { expenseId, reportId ->
+                        expenseViewModel.setPendingOcrResult(null)
                         navController.navigate(Screen.AddEditExpense.createRoute(expenseId, reportId, null))
                     },
                     onReceiptScannedAutoFill = { ocrResult ->
-                        pendingOcrResult = ocrResult
+                        expenseViewModel.setPendingOcrResult(ocrResult)
                         navController.navigate(Screen.AddEditExpense.createRoute(null, null, null))
                     }
                 )
@@ -173,15 +172,21 @@ fun AppNavigation(
                 route = Screen.TripDetail.route,
                 arguments = listOf(navArgument("tripId") { type = NavType.LongType })
             ) { backStackEntry ->
-                val tripId = backStackEntry.arguments?.getLong("tripId") ?: return@composable
+                val tripId = backStackEntry.arguments?.getLong("tripId")
+                if (tripId == null || tripId <= 0L) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
                 TripDetailScreen(
                     tripId = tripId,
                     viewModel = tripViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToAddExpenseToTrip = { tId ->
+                        expenseViewModel.setPendingOcrResult(null)
                         navController.navigate(Screen.AddEditExpense.createRoute(null, null, tId))
                     },
                     onNavigateToEditExpense = { expenseId ->
+                        expenseViewModel.setPendingOcrResult(null)
                         navController.navigate(Screen.AddEditExpense.createRoute(expenseId, null, null))
                     },
                     onNavigateToReportDetail = { reportId ->
@@ -215,14 +220,10 @@ fun AppNavigation(
                 val reportId = if (reportIdArg != null && reportIdArg > 0) reportIdArg else null
                 val tripId = if (tripIdArg != null && tripIdArg > 0) tripIdArg else null
 
-                val ocrData = pendingOcrResult
-                pendingOcrResult = null
-
                 AddEditExpenseScreen(
                     expenseId = expenseId,
                     prefilledReportId = reportId,
                     prefilledTripId = tripId,
-                    prefilledOcrResult = ocrData,
                     viewModel = expenseViewModel,
                     tripViewModel = tripViewModel,
                     reportViewModel = reportViewModel,
@@ -244,15 +245,21 @@ fun AppNavigation(
                 route = Screen.ReportDetail.route,
                 arguments = listOf(navArgument("reportId") { type = NavType.LongType })
             ) { backStackEntry ->
-                val reportId = backStackEntry.arguments?.getLong("reportId") ?: return@composable
+                val reportId = backStackEntry.arguments?.getLong("reportId")
+                if (reportId == null || reportId <= 0L) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
                 ReportDetailScreen(
                     reportId = reportId,
                     viewModel = reportViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToAddExpenseToReport = { rId ->
+                        expenseViewModel.setPendingOcrResult(null)
                         navController.navigate(Screen.AddEditExpense.createRoute(null, rId, null))
                     },
                     onNavigateToEditExpense = { expenseId ->
+                        expenseViewModel.setPendingOcrResult(null)
                         navController.navigate(Screen.AddEditExpense.createRoute(expenseId, null, null))
                     }
                 )
@@ -264,8 +271,9 @@ fun AppNavigation(
                     expenseViewModel = expenseViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onReportCreated = { newReportId ->
-                        navController.popBackStack()
-                        navController.navigate(Screen.ReportDetail.createRoute(newReportId))
+                        navController.navigate(Screen.ReportDetail.createRoute(newReportId)) {
+                            popUpTo(Screen.CreateReport.route) { inclusive = true }
+                        }
                     }
                 )
             }

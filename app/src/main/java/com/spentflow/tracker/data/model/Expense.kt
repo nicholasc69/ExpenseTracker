@@ -26,9 +26,9 @@ data class Expense(
     fun toEntity(): ExpenseEntity {
         return ExpenseEntity(
             id = id,
-            merchant = merchant,
+            merchant = merchant.trim(),
             amount = amount,
-            currency = currency,
+            currency = currency.trim().uppercase(),
             category = category.name,
             date = date,
             notes = notes,
@@ -49,11 +49,13 @@ data class Expense(
             val cleaned = uris.map { it.trim() }.filter { it.isNotEmpty() }
             return when {
                 cleaned.isEmpty() -> null
-                cleaned.size == 1 -> cleaned.first()
+                cleaned.size == 1 &&
+                    !cleaned.first().startsWith("[") &&
+                    !cleaned.first().contains('\n') &&
+                    !cleaned.first().contains('\r') -> cleaned.first()
                 else -> {
                     cleaned.joinToString(prefix = "[", postfix = "]", separator = ",") { uri ->
-                        val escaped = uri.replace("\\", "\\\\").replace("\"", "\\\"")
-                        "\"$escaped\""
+                        encodeJsonString(uri)
                     }
                 }
             }
@@ -63,33 +65,98 @@ data class Expense(
             if (raw.isNullOrBlank()) return emptyList()
             val trimmed = raw.trim()
             if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-                val inner = trimmed.substring(1, trimmed.length - 1).trim()
-                if (inner.isEmpty()) return emptyList()
-                val result = mutableListOf<String>()
-                val current = StringBuilder()
-                var inQuotes = false
-                var isEscaped = false
-                for (ch in inner) {
-                    if (isEscaped) {
-                        current.append(ch)
-                        isEscaped = false
-                    } else if (ch == '\\') {
-                        isEscaped = true
-                    } else if (ch == '"') {
-                        inQuotes = !inQuotes
-                    } else if (ch == ',' && !inQuotes) {
-                        val item = current.toString().trim()
-                        if (item.isNotEmpty()) result.add(item)
-                        current.setLength(0)
-                    } else {
-                        current.append(ch)
-                    }
-                }
-                val last = current.toString().trim()
-                if (last.isNotEmpty()) result.add(last)
-                return result
+                return parseJsonStringArray(trimmed)
             }
             return trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        }
+
+        private fun encodeJsonString(value: String): String {
+            val sb = StringBuilder(value.length + 2)
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> sb.append("\\\\")
+                    '"' -> sb.append("\\\"")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    else -> {
+                        if (ch.code < 0x20) {
+                            sb.append(String.format(java.util.Locale.US, "\\u%04x", ch.code))
+                        } else {
+                            sb.append(ch)
+                        }
+                    }
+                }
+            }
+            sb.append('"')
+            return sb.toString()
+        }
+
+        private fun parseJsonStringArray(json: String): List<String> {
+            val inner = json.substring(1, json.length - 1).trim()
+            if (inner.isEmpty()) return emptyList()
+
+            val result = mutableListOf<String>()
+            var i = 0
+            val len = inner.length
+            while (i < len) {
+                while (i < len && (inner[i].isWhitespace() || inner[i] == ',')) i++
+                if (i >= len) break
+                if (inner[i] == '"') {
+                    i++ // skip opening quote
+                    val sb = StringBuilder()
+                    while (i < len) {
+                        val ch = inner[i]
+                        if (ch == '\\' && i + 1 < len) {
+                            val next = inner[i + 1]
+                            when (next) {
+                                '\\' -> { sb.append('\\'); i += 2 }
+                                '"' -> { sb.append('"'); i += 2 }
+                                '/' -> { sb.append('/'); i += 2 }
+                                'n' -> { sb.append('\n'); i += 2 }
+                                'r' -> { sb.append('\r'); i += 2 }
+                                't' -> { sb.append('\t'); i += 2 }
+                                'b' -> { sb.append('\b'); i += 2 }
+                                'f' -> { sb.append('\u000C'); i += 2 }
+                                'u' -> {
+                                    if (i + 5 < len) {
+                                        val hex = inner.substring(i + 2, i + 6)
+                                        val code = hex.toIntOrNull(16)
+                                        if (code != null) {
+                                            sb.append(code.toChar())
+                                            i += 6
+                                        } else {
+                                            sb.append(next)
+                                            i += 2
+                                        }
+                                    } else {
+                                        sb.append(next)
+                                        i += 2
+                                    }
+                                }
+                                else -> { sb.append(next); i += 2 }
+                            }
+                        } else if (ch == '"') {
+                            i++ // skip closing quote
+                            break
+                        } else {
+                            sb.append(ch)
+                            i++
+                        }
+                    }
+                    val item = sb.toString().trim()
+                    if (item.isNotEmpty()) result.add(item)
+                } else {
+                    val start = i
+                    while (i < len && inner[i] != ',') i++
+                    val item = inner.substring(start, i).trim()
+                    if (item.isNotEmpty()) result.add(item)
+                }
+            }
+            return result
         }
 
         fun fromEntity(entity: ExpenseEntity): Expense {

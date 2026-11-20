@@ -2,6 +2,7 @@ package com.spentflow.tracker.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,10 +53,14 @@ val CategoryColors = listOf(
 @Composable
 fun DonutCategoryChart(
     categorySpends: List<CategorySpend>,
-    currencyCode: String = "USD",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currencyCode: String = "USD"
 ) {
-    if (categorySpends.isEmpty()) {
+    val totalAmount = remember(categorySpends) {
+        categorySpends.sumOf { if (it.totalAmount.isFinite() && it.totalAmount > 0.0) it.totalAmount else 0.0 }
+    }
+
+    if (categorySpends.isEmpty() || totalAmount <= 0.0) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -68,7 +76,7 @@ fun DonutCategoryChart(
         return
     }
 
-    val totalAmount = categorySpends.sumOf { it.totalAmount }
+    val locale = LocalLocale.current.platformLocale
 
     Row(
         modifier = modifier
@@ -86,19 +94,26 @@ fun DonutCategoryChart(
                 val strokeWidth = 26.dp.toPx()
 
                 categorySpends.forEachIndexed { index, spend ->
-                    val sweepAngle = (spend.totalAmount / totalAmount * 360f).toFloat()
-                    val color = CategoryColors[index % CategoryColors.size]
+                    if (spend.totalAmount > 0.0 && spend.totalAmount.isFinite()) {
+                        val sweepAngle = (spend.totalAmount / totalAmount * 360f).toFloat()
+                        val arcSweep = if (categorySpends.size == 1) {
+                            sweepAngle
+                        } else {
+                            (sweepAngle - 2f).coerceAtLeast(0.5f)
+                        }
+                        val color = CategoryColors[index % CategoryColors.size]
 
-                    drawArc(
-                        color = color,
-                        startAngle = startAngle,
-                        sweepAngle = sweepAngle - 2f, // gap
-                        useCenter = false,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                        size = Size(size.width - strokeWidth, size.height - strokeWidth),
-                        topLeft = Offset(strokeWidth / 2, strokeWidth / 2)
-                    )
-                    startAngle += sweepAngle
+                        drawArc(
+                            color = color,
+                            startAngle = startAngle,
+                            sweepAngle = arcSweep,
+                            useCenter = false,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                            size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                            topLeft = Offset(strokeWidth / 2, strokeWidth / 2)
+                        )
+                        startAngle += sweepAngle
+                    }
                 }
             }
 
@@ -124,6 +139,7 @@ fun DonutCategoryChart(
         Column(modifier = Modifier.weight(1f)) {
             categorySpends.take(5).forEachIndexed { index, spend ->
                 val color = CategoryColors[index % CategoryColors.size]
+                val pct = (spend.totalAmount / totalAmount * 100.0).coerceIn(0.0, 100.0)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = 4.dp)
@@ -142,7 +158,7 @@ fun DonutCategoryChart(
                         maxLines = 1
                     )
                     Text(
-                        text = "${String.format("%.0f", (spend.totalAmount / totalAmount * 100))}%",
+                        text = "${String.format(locale, "%.0f", pct)}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -155,12 +171,15 @@ fun DonutCategoryChart(
 @Composable
 fun MonthlyBarChart(
     monthlySpends: List<MonthlySpend>,
-    currencyCode: String = "USD",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currencyCode: String = "USD"
 ) {
     if (monthlySpends.isEmpty()) return
 
-    val maxAmount = (monthlySpends.maxOfOrNull { it.totalAmount } ?: 1.0).coerceAtLeast(1.0)
+    val maxAmount = remember(monthlySpends) {
+        (monthlySpends.maxOfOrNull { if (it.totalAmount.isFinite()) it.totalAmount else 0.0 } ?: 1.0)
+            .coerceAtLeast(1.0)
+    }
 
     Column(
         modifier = modifier
@@ -173,41 +192,50 @@ fun MonthlyBarChart(
         )
         Spacer(modifier = Modifier.height(16.dp))
 
+        val needsScroll = monthlySpends.size > 6
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .height(140.dp)
+                .then(if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+            horizontalArrangement = if (needsScroll) Arrangement.spacedBy(12.dp) else Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Bottom
         ) {
-            monthlySpends.forEach { spend ->
-                val barHeightRatio = (spend.totalAmount / maxAmount).toFloat()
-
+            monthlySpends.forEach { month ->
+                val safeAmt = if (month.totalAmount.isFinite() && month.totalAmount > 0.0) month.totalAmount else 0.0
+                val ratio = (safeAmt / maxAmount).toFloat().coerceIn(0.08f, 1f)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f)
+                    verticalArrangement = Arrangement.Bottom,
+                    modifier = if (needsScroll) {
+                        Modifier
+                            .width(56.dp)
+                            .fillMaxHeight()
+                    } else {
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    }
                 ) {
                     Text(
-                        text = CurrencyUtils.formatAmount(spend.totalAmount, currencyCode),
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                        textAlign = TextAlign.Center,
+                        text = CurrencyUtils.formatAmount(safeAmt, currencyCode).substringBefore("."),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
                             .width(24.dp)
-                            .fillMaxHeight(barHeightRatio.coerceAtLeast(0.05f))
-                            .background(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
-                            )
+                            .fillMaxHeight(ratio * 0.72f)
+                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = spend.monthLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = month.monthLabel.take(3),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        textAlign = TextAlign.Center
                     )
                 }
             }

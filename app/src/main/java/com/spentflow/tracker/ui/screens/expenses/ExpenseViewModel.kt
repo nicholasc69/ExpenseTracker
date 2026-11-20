@@ -1,19 +1,27 @@
 package com.spentflow.tracker.ui.screens.expenses
 
+import android.content.Context
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spentflow.tracker.data.model.Expense
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
 import com.spentflow.tracker.data.repository.ExpenseRepository
-import com.spentflow.tracker.data.repository.ReportRepository
 import com.spentflow.tracker.utils.OcrScanResult
+import com.spentflow.tracker.utils.ReceiptImageStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ExpenseListUiState(
     val expenses: List<Expense> = emptyList(),
@@ -25,26 +33,36 @@ data class ExpenseListUiState(
     val isLoading: Boolean = false
 )
 
+@OptIn(FlowPreview::class)
 class ExpenseViewModel(
-    private val expenseRepository: ExpenseRepository,
-    private val reportRepository: ReportRepository
+    appContext: Context,
+    private val expenseRepository: ExpenseRepository
 ) : ViewModel() {
 
+    private val context = appContext.applicationContext
     private val searchQueryState = MutableStateFlow("")
+    private val debouncedSearchQuery = searchQueryState.debounce(150L)
     private val categoryFilterState = MutableStateFlow<ExpenseCategory?>(null)
     private val reimbursableFilterState = MutableStateFlow(false)
 
+    // Survives configuration changes and avoids mutating Compose state during composition
+    private val _pendingOcrResult = MutableStateFlow<OcrScanResult?>(null)
+    val pendingOcrResult: StateFlow<OcrScanResult?> = _pendingOcrResult.asStateFlow()
+
+    val searchQuery: StateFlow<String> = searchQueryState.asStateFlow()
+
     val uiState: StateFlow<ExpenseListUiState> = combine(
         expenseRepository.allExpenses,
-        searchQueryState,
+        debouncedSearchQuery,
         categoryFilterState,
         reimbursableFilterState,
         expenseRepository.homeCurrencyFlow
     ) { expenses, query, category, reimbursableOnly, homeCurr ->
+        val trimmedQuery = query.trim()
         val filtered = expenses.filter { expense ->
-            val matchesQuery = query.isBlank() ||
-                    expense.merchant.contains(query, ignoreCase = true) ||
-                    expense.notes.contains(query, ignoreCase = true)
+            val matchesQuery = trimmedQuery.isEmpty() ||
+                expense.merchant.contains(trimmedQuery, ignoreCase = true) ||
+                expense.notes.contains(trimmedQuery, ignoreCase = true)
             val matchesCategory = category == null || expense.category == category
             val matchesReimbursable = !reimbursableOnly || expense.isReimbursable
 
@@ -57,13 +75,26 @@ class ExpenseViewModel(
             searchQuery = query,
             selectedCategory = category,
             onlyReimbursable = reimbursableOnly,
-            homeCurrency = homeCurr
+            homeCurrency = homeCurr,
+            isLoading = false
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = ExpenseListUiState(isLoading = true)
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ExpenseListUiState(isLoading = true)
+        )
+
+    fun setPendingOcrResult(result: OcrScanResult?) {
+        _pendingOcrResult.value = result
+    }
+
+    fun consumePendingOcrResult(): OcrScanResult? {
+        val current = _pendingOcrResult.value
+        _pendingOcrResult.value = null
+        return current
+    }
 
     fun onSearchQueryChanged(query: String) {
         searchQueryState.value = query
@@ -96,38 +127,47 @@ class ExpenseViewModel(
         paymentMethod: PaymentMethod,
         receiptUris: List<String> = emptyList(),
         ocrConfidence: Float? = null,
-        onComplete: (Long) -> Unit = {}
+        onComplete: (Long?) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val cleanedUris = receiptUris.filter { it.isNotBlank() }
-            val isFlagged = amount > 150.0 && cleanedUris.isEmpty()
-            val flagReason = if (isFlagged) "Receipt required for expenses over \$150.00" else ""
+            val savedId = runCatching {
+                val persistedUris = withContext(Dispatchers.IO) {
+                    receiptUris
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .mapNotNull { raw ->
+                            ReceiptImageStorage.saveReceiptImageLocally(context, raw.toUri())
+                        }
+                }
+                val isFlagged = amount > 150.0 && persistedUris.isEmpty()
+                val flagReason = if (isFlagged) "Receipt required for expenses over \$150.00" else ""
 
-            val expense = Expense(
-                id = id,
-                merchant = merchant,
-                amount = amount,
-                currency = currency,
-                category = category,
-                date = date,
-                notes = notes,
-                reportId = reportId,
-                tripId = tripId,
-                isReimbursable = isReimbursable,
-                isBusiness = isBusiness,
-                paymentMethod = paymentMethod,
-                receiptUris = cleanedUris,
-                receiptOcrConfidence = ocrConfidence,
-                isFlagged = isFlagged,
-                flagReason = flagReason
-            )
+                val expense = Expense(
+                    id = id,
+                    merchant = merchant.trim(),
+                    amount = amount,
+                    currency = currency.trim().uppercase(),
+                    category = category,
+                    date = date,
+                    notes = notes.trim(),
+                    reportId = reportId,
+                    tripId = tripId,
+                    isReimbursable = isReimbursable,
+                    isBusiness = isBusiness,
+                    paymentMethod = paymentMethod,
+                    receiptUris = persistedUris,
+                    receiptOcrConfidence = ocrConfidence,
+                    isFlagged = isFlagged,
+                    flagReason = flagReason
+                )
 
-            val savedId = if (id == 0L) {
-                expenseRepository.insertExpense(expense)
-            } else {
-                expenseRepository.updateExpense(expense)
-                id
-            }
+                if (id == 0L) {
+                    expenseRepository.insertExpense(expense)
+                } else {
+                    expenseRepository.updateExpense(expense)
+                    id
+                }
+            }.getOrNull()
 
             onComplete(savedId)
         }
