@@ -64,7 +64,8 @@ fun TripDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToAddExpenseToTrip: (Long) -> Unit,
     onNavigateToEditExpense: (Long) -> Unit,
-    onNavigateToReportDetail: (Long) -> Unit
+    onNavigateToReportDetail: (Long) -> Unit,
+    isEmbedded: Boolean = false
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,8 +78,10 @@ fun TripDetailScreen(
                 TopAppBar(
                     title = { Text("Trip Details") },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        if (!isEmbedded) {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
                         }
                     }
                 )
@@ -151,8 +154,10 @@ fun TripDetailScreen(
             TopAppBar(
                 title = { Text(trip.destination, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (!isEmbedded) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {

@@ -63,6 +63,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
+import com.spentflow.tracker.ui.adaptive.AdaptiveFormContainer
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
 import com.spentflow.tracker.ui.components.ReceiptViewerDialog
@@ -109,25 +111,27 @@ fun AddEditExpenseScreen(
     viewModel: ExpenseViewModel,
     tripViewModel: TripViewModel? = null,
     reportViewModel: ReportViewModel? = null,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    isEmbedded: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var hasLoadedInitial by rememberSaveable(expenseId) { mutableStateOf(false) }
-    var merchant by rememberSaveable(expenseId) { mutableStateOf("") }
-    var amountText by rememberSaveable(expenseId) { mutableStateOf("") }
-    var currencyCode by rememberSaveable(expenseId) { mutableStateOf("USD") }
-    var categoryName by rememberSaveable(expenseId) { mutableStateOf(ExpenseCategory.FOOD_DINING.name) }
-    var dateTimestamp by rememberSaveable(expenseId) { mutableLongStateOf(System.currentTimeMillis()) }
-    var notes by rememberSaveable(expenseId) { mutableStateOf("") }
-    var selectedReportId by rememberSaveable(expenseId) { mutableStateOf(prefilledReportId) }
-    var selectedTripId by rememberSaveable(expenseId) { mutableStateOf(prefilledTripId) }
-    var isReimbursable by rememberSaveable(expenseId) { mutableStateOf(true) }
-    var isBusiness by rememberSaveable(expenseId) { mutableStateOf(true) }
-    var paymentMethodName by rememberSaveable(expenseId) { mutableStateOf(PaymentMethod.PERSONAL_CASH.name) }
-    var receiptUris by rememberSaveable(expenseId) { mutableStateOf<List<String>>(emptyList()) }
-    var ocrConfidence by rememberSaveable(expenseId) { mutableStateOf<Float?>(null) }
+    var formResetNonce by rememberSaveable { mutableIntStateOf(0) }
+    var hasLoadedInitial by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(false) }
+    var merchant by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
+    var amountText by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
+    var currencyCode by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("USD") }
+    var categoryName by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(ExpenseCategory.FOOD_DINING.name) }
+    var dateTimestamp by rememberSaveable(expenseId, formResetNonce) { mutableLongStateOf(System.currentTimeMillis()) }
+    var notes by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
+    var selectedReportId by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(prefilledReportId) }
+    var selectedTripId by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(prefilledTripId) }
+    var isReimbursable by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(true) }
+    var isBusiness by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(true) }
+    var paymentMethodName by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(PaymentMethod.PERSONAL_CASH.name) }
+    var receiptUris by rememberSaveable(expenseId, formResetNonce) { mutableStateOf<List<String>>(emptyList()) }
+    var ocrConfidence by rememberSaveable(expenseId, formResetNonce) { mutableStateOf<Float?>(null) }
 
     val category = ExpenseCategory.fromString(categoryName)
     val paymentMethod = PaymentMethod.fromString(paymentMethodName)
@@ -138,7 +142,7 @@ fun AddEditExpenseScreen(
     var viewerInitialIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var tempCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
-    var didApplyTripCurrency by rememberSaveable(expenseId) { mutableStateOf(false) }
+    var didApplyTripCurrency by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = SafeTakePictureContract()
@@ -227,8 +231,25 @@ fun AddEditExpenseScreen(
 
     val tripsUiState = tripViewModel?.uiState?.collectAsStateWithLifecycle()
     val reportsUiState = reportViewModel?.uiState?.collectAsStateWithLifecycle()
+    val pendingOcrState by viewModel.pendingOcrResult.collectAsStateWithLifecycle()
 
-    LaunchedEffect(expenseId) {
+    LaunchedEffect(expenseId, formResetNonce, pendingOcrState) {
+        if (expenseId == null && pendingOcrState != null) {
+            val pendingOcr = viewModel.consumePendingOcrResult()
+            if (pendingOcr != null) {
+                merchant = pendingOcr.merchantName
+                amountText = if (pendingOcr.amount > 0.0) pendingOcr.amount.toString() else ""
+                currencyCode = pendingOcr.currency
+                categoryName = pendingOcr.category.name
+                paymentMethodName = pendingOcr.paymentMethod.name
+                pendingOcr.extractedDateMillis?.let { dateTimestamp = it }
+                ocrConfidence = pendingOcr.confidenceScore
+                receiptUris = pendingOcr.receiptUris
+                didApplyTripCurrency = true
+                hasLoadedInitial = true
+                return@LaunchedEffect
+            }
+        }
         if (hasLoadedInitial) return@LaunchedEffect
         if (expenseId != null && expenseId > 0) {
             val existing = viewModel.getExpenseById(expenseId)
@@ -249,18 +270,6 @@ fun AddEditExpenseScreen(
             }
             hasLoadedInitial = true
         } else {
-            val pendingOcr = viewModel.consumePendingOcrResult()
-            if (pendingOcr != null) {
-                merchant = pendingOcr.merchantName
-                amountText = if (pendingOcr.amount > 0.0) pendingOcr.amount.toString() else ""
-                currencyCode = pendingOcr.currency
-                categoryName = pendingOcr.category.name
-                paymentMethodName = pendingOcr.paymentMethod.name
-                pendingOcr.extractedDateMillis?.let { dateTimestamp = it }
-                ocrConfidence = pendingOcr.confidenceScore
-                receiptUris = pendingOcr.receiptUris
-                didApplyTripCurrency = true
-            }
             hasLoadedInitial = true
         }
     }
@@ -367,8 +376,14 @@ fun AddEditExpenseScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (!isEmbedded) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    } else if (expenseId != null && expenseId > 0) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = "Clear Selection")
+                        }
                     }
                 },
                 actions = {
@@ -381,13 +396,16 @@ fun AddEditExpenseScreen(
             )
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 20.dp)
-                .verticalScroll(rememberScrollState())
+        AdaptiveFormContainer(
+            modifier = Modifier.padding(paddingValues),
+            maxWidth = if (isEmbedded) 960.dp else 840.dp
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
             Spacer(modifier = Modifier.height(12.dp))
 
             // SmartScan Banner Trigger
@@ -810,6 +828,10 @@ fun AddEditExpenseScreen(
                             onComplete = { savedId ->
                                 isSaving = false
                                 if (savedId != null) {
+                                    if (isEmbedded) {
+                                        Toast.makeText(context, "Expense saved", Toast.LENGTH_SHORT).show()
+                                        formResetNonce++
+                                    }
                                     onNavigateBack()
                                 } else {
                                     Toast.makeText(context, "Unable to save expense", Toast.LENGTH_SHORT).show()
@@ -835,6 +857,7 @@ fun AddEditExpenseScreen(
             }
 
             Spacer(modifier = Modifier.height(40.dp))
+            }
         }
     }
 }

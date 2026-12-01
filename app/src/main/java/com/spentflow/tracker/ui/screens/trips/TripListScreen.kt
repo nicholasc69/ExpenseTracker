@@ -6,28 +6,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.data.model.TripStatus
+import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.TripCard
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
@@ -44,11 +51,23 @@ import com.spentflow.tracker.ui.theme.EmeraldPrimary
 @Composable
 fun TripListScreen(
     viewModel: TripViewModel,
-    onNavigateToTripDetail: (Long) -> Unit
+    onNavigateToTripDetail: (Long) -> Unit,
+    selectedTripId: Long? = null,
+    onSelectTrip: (Long?) -> Unit = {},
+    onNavigateToAddExpenseToTrip: (Long) -> Unit = {},
+    onNavigateToEditExpense: (Long) -> Unit = {},
+    onNavigateToReportDetail: (Long) -> Unit = {},
+    onNavigateToSettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+
+    val effectiveSelectedTripId = remember(selectedTripId, uiState.trips, uiState.filteredTrips) {
+        selectedTripId?.takeIf { id -> uiState.trips.any { it.id == id } }
+            ?: uiState.filteredTrips.firstOrNull()?.id
+    }
 
     if (showCreateDialog) {
         CreateTripDialog(
@@ -58,6 +77,7 @@ fun TripListScreen(
                 viewModel.createTrip(dest, purp, start, end, curr, TripStatus.ACTIVE, customRate) { tripId ->
                     showCreateDialog = false
                     if (tripId != null) {
+                        onSelectTrip(tripId)
                         onNavigateToTripDetail(tripId)
                     } else {
                         Toast.makeText(context, "Unable to create trip", Toast.LENGTH_SHORT).show()
@@ -67,89 +87,171 @@ fun TripListScreen(
         )
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreateDialog = true },
-                containerColor = EmeraldPrimary
-            ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Create Trip", tint = MaterialTheme.colorScheme.onPrimary)
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Business Trips",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-            )
-            Text(
-                text = "Manage travel expenses & generate trip reports",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                FilterChip(
-                    selected = uiState.selectedStatusFilter == null,
-                    onClick = { viewModel.onStatusFilterChanged(null) },
-                    label = { Text("All Trips") }
-                )
-
-                TripStatus.entries.forEach { status ->
-                    FilterChip(
-                        selected = uiState.selectedStatusFilter == status,
-                        onClick = { viewModel.onStatusFilterChanged(status) },
-                        label = { Text(status.label) }
+    @Composable
+    fun TripListPane() {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = { showCreateDialog = true },
+                    containerColor = EmeraldPrimary
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Create Trip",
+                        tint = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 16.dp)
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (uiState.isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = EmeraldPrimary)
-                }
-            } else if (uiState.filteredTrips.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(imageVector = Icons.Default.FlightTakeoff, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.padding(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "No business trips found",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Business Trips",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = "Manage travel expenses & generate trip reports",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+
+                    if (onNavigateToSettings != null) {
+                        IconButton(onClick = onNavigateToSettings) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize()
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(items = uiState.filteredTrips, key = { it.id }) { trip ->
-                        TripCard(
-                            trip = trip,
-                            onClick = { onNavigateToTripDetail(trip.id) },
-                            homeCurrency = uiState.homeCurrency
+                    FilterChip(
+                        selected = uiState.selectedStatusFilter == null,
+                        onClick = { viewModel.onStatusFilterChanged(null) },
+                        label = { Text("All Trips") }
+                    )
+
+                    TripStatus.entries.forEach { status ->
+                        FilterChip(
+                            selected = uiState.selectedStatusFilter == status,
+                            onClick = { viewModel.onStatusFilterChanged(status) },
+                            label = { Text(status.label) }
                         )
                     }
-                    item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (uiState.isLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = EmeraldPrimary)
+                    }
+                } else if (uiState.filteredTrips.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.FlightTakeoff,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                            Text(
+                                text = "No business trips found",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(items = uiState.filteredTrips, key = { it.id }) { trip ->
+                            TripCard(
+                                trip = trip,
+                                onClick = {
+                                    onSelectTrip(trip.id)
+                                    onNavigateToTripDetail(trip.id)
+                                },
+                                homeCurrency = uiState.homeCurrency,
+                                isSelected = adaptiveInfo.useTwoPaneListDetail && trip.id == effectiveSelectedTripId
+                            )
+                        }
+                        item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                    }
                 }
             }
         }
+    }
+
+    if (adaptiveInfo.useTwoPaneListDetail) {
+        HingeAwareTwoPaneLayout(
+            listPane = { TripListPane() },
+            detailPane = {
+                if (effectiveSelectedTripId != null) {
+                    TripDetailScreen(
+                        tripId = effectiveSelectedTripId,
+                        viewModel = viewModel,
+                        onNavigateBack = { onSelectTrip(null) },
+                        onNavigateToAddExpenseToTrip = onNavigateToAddExpenseToTrip,
+                        onNavigateToEditExpense = onNavigateToEditExpense,
+                        onNavigateToReportDetail = onNavigateToReportDetail,
+                        isEmbedded = true
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.FlightTakeoff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Select or create a business trip",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Trip details, custom exchange rates & attached receipts appear here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        )
+    } else {
+        TripListPane()
     }
 }

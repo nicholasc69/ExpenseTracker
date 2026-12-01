@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.hinge_angle" android:required="false" />
 
     <queries>
         <intent>
@@ -25,9 +26,19 @@
         android:theme="@style/Theme.ExpenseTracker"
         tools:targetApi="37">
         
+        <!-- Opt into native adaptive resizing on foldables (e.g. Samsung Galaxy Z Fold 8 One UI / Android 17)
+             and prevent OEM legacy aspect-ratio letterboxing on 16:10 cover & 4:3 inner displays. -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESIZEABLE_ACTIVITY_OVERRIDES"
+            android:value="false" />
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_MIN_ASPECT_RATIO_OVERRIDE"
+            android:value="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:resizeableActivity="true"
             android:theme="@style/Theme.ExpenseTracker"
             android:windowSoftInputMode="adjustResize" />
 

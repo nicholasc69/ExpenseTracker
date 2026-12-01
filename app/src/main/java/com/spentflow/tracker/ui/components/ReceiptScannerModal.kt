@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,6 +88,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import coil.compose.AsyncImage
+import com.spentflow.tracker.data.model.ExpenseCategory
+import com.spentflow.tracker.data.model.PaymentMethod
+import com.spentflow.tracker.ui.adaptive.FoldablePosture
+import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
+import com.spentflow.tracker.ui.adaptive.TabletopSplitLayout
 import com.spentflow.tracker.ui.theme.AmberPending
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
@@ -101,12 +108,68 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val MAX_SAVED_OCR_TEXT_CHARS = 8_192
+
+/**
+ * Bundle-safe [Saver] for [OcrScanResult] so scanning a receipt on the Z Fold 8 cover screen
+ * and unfolding to review preserves extracted merchant, total, date, and receipt URIs without
+ * exceeding Android savedInstanceState IPC size limits.
+ */
+internal val OcrScanResultSaver: Saver<OcrScanResult?, Any> = Saver(
+    save = { value ->
+        if (value == null) {
+            ArrayList<Any?>()
+        } else {
+            arrayListOf<Any?>(
+                value.merchantName,
+                value.amount,
+                value.currency,
+                value.category.name,
+                value.paymentMethod.name,
+                value.confidenceScore,
+                value.rawExtractedText.take(MAX_SAVED_OCR_TEXT_CHARS),
+                ArrayList(value.receiptUris),
+                value.isSuccess,
+                value.errorMessage,
+                value.extractedDateMillis,
+                value.engineUsed
+            )
+        }
+    },
+    restore = { raw ->
+        val list = raw as? List<*>
+        if (list == null || list.size < 12) {
+            null
+        } else {
+            runCatching {
+                @Suppress("UNCHECKED_CAST")
+                val uris = (list[7] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+                OcrScanResult(
+                    merchantName = list[0] as? String ?: "",
+                    amount = (list[1] as? Number)?.toDouble() ?: 0.0,
+                    currency = list[2] as? String ?: "USD",
+                    category = ExpenseCategory.fromString(list[3] as? String ?: ExpenseCategory.OTHER.name),
+                    paymentMethod = PaymentMethod.fromString(list[4] as? String ?: PaymentMethod.PERSONAL_CASH.name),
+                    confidenceScore = (list[5] as? Number)?.toFloat() ?: 0f,
+                    rawExtractedText = list[6] as? String ?: "",
+                    receiptUris = uris,
+                    isSuccess = list[8] as? Boolean ?: true,
+                    errorMessage = list[9] as? String,
+                    extractedDateMillis = (list[10] as? Number)?.toLong(),
+                    engineUsed = list[11] as? String ?: ""
+                )
+            }.getOrNull()
+        }
+    }
+)
+
 @Composable
 fun ReceiptScannerModal(
     onDismiss: () -> Unit,
     onReceiptScanned: (OcrScanResult) -> Unit
 ) {
     val context = LocalContext.current
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val scope = rememberCoroutineScope()
 
     var selectedImageUriStrings by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -116,8 +179,9 @@ fun ReceiptScannerModal(
     var tempCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     var isScanning by remember { mutableStateOf(false) }
-    var scanResult by remember { mutableStateOf<OcrScanResult?>(null) }
-    var showDetectedText by remember { mutableStateOf(false) }
+    var scanResult by rememberSaveable(stateSaver = OcrScanResultSaver) { mutableStateOf<OcrScanResult?>(null) }
+    var showDetectedText by rememberSaveable { mutableStateOf(false) }
+    // Keep API key strictly in volatile memory (never persist secrets in savedInstanceState Bundles)
     var apiKey by remember { mutableStateOf("") }
     var showApiKeyInput by rememberSaveable { mutableStateOf(false) }
     var showApiKeyPlaintext by remember { mutableStateOf(false) }
@@ -160,7 +224,6 @@ fun ReceiptScannerModal(
             scope.launch {
                 val hasImageData = success && CameraCaptureHelper.hasNonEmptyContent(context, capturedUri)
                 if (hasImageData) {
-                    // Persist immediately into app-private files/receipts so PDF export always has a permanent file
                     val savedLocalUri = withContext(Dispatchers.IO) {
                         ReceiptImageStorage.saveReceiptImageLocally(context, capturedUri)
                     }
@@ -225,7 +288,6 @@ fun ReceiptScannerModal(
     ) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                // Persist picked photos immediately while temporary picker URI grants are active
                 val persisted = withContext(Dispatchers.IO) {
                     ReceiptImageStorage.saveReceiptImagesLocally(context, uris)
                 }
@@ -259,6 +321,540 @@ fun ReceiptScannerModal(
         }
     }
 
+    val activePreviewUri = selectedImageUris.getOrNull(
+        selectedPreviewIndex.coerceIn(0, (selectedImageUris.size - 1).coerceAtLeast(0))
+    )
+
+    val tabletopPosture = adaptiveInfo.posture as? FoldablePosture.Tabletop
+    val isDualPaneScanner = tabletopPosture == null && (adaptiveInfo.isBook || adaptiveInfo.isExpandedWidth)
+    val separateResultPane = tabletopPosture != null || isDualPaneScanner
+
+    @Composable
+    fun ModalHeader() {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = EmeraldPrimary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "SpentFlow SmartScan",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                )
+            }
+            IconButton(onClick = { dismissAndCleanup() }) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = Color.White
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun ApiKeyFieldSection() {
+        if (showApiKeyInput) {
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it },
+                label = { Text("Gemini API Key (Optional)", color = Color.LightGray) },
+                placeholder = { Text("Leave blank to use on-device ML Kit OCR", color = Color.Gray) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                singleLine = true,
+                visualTransformation = if (showApiKeyPlaintext) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false
+                ),
+                trailingIcon = {
+                    IconButton(onClick = { showApiKeyPlaintext = !showApiKeyPlaintext }) {
+                        Icon(
+                            imageVector = if (showApiKeyPlaintext) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (showApiKeyPlaintext) "Hide API Key" else "Show API Key",
+                            tint = Color.LightGray
+                        )
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = EmeraldPrimary,
+                    unfocusedBorderColor = Color.Gray
+                )
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+
+    @Composable
+    fun ExtractedResultContent(result: OcrScanResult) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = if (result.isSuccess) Icons.Default.CheckCircle else Icons.Default.Warning,
+                contentDescription = null,
+                tint = if (result.isSuccess) EmeraldPrimary else AmberPending,
+                modifier = Modifier.size(44.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (result.isSuccess) "Receipt Details Extracted" else "Manual Review Needed",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            )
+            if (result.isSuccess) {
+                val engineSuffix = if (result.engineUsed.isNotBlank()) " • ${result.engineUsed}" else ""
+                Text(
+                    text = "Confidence: ${(result.confidenceScore * 100).toInt()}% • ${result.receiptUris.size} photo(s)$engineSuffix",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = EmeraldPrimary,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (!result.errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = result.errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AmberPending,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "MERCHANT: ${result.merchantName.ifBlank { "Not detected" }}",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (result.amount > 0.0) {
+                            "AMOUNT: ${CurrencyUtils.formatAmount(result.amount, result.currency)} (${result.currency})"
+                        } else {
+                            "AMOUNT: Not detected"
+                        },
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    )
+                    if (result.extractedDateMillis != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "DATE: ${DateUtils.formatDate(result.extractedDateMillis)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.LightGray
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "CATEGORY: ${result.category.displayName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.LightGray
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "PAYMENT: ${result.paymentMethod.label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.LightGray
+                    )
+                    if (result.rawExtractedText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (showDetectedText) "Hide detected text" else "View detected text",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            modifier = Modifier.clickable { showDetectedText = !showDetectedText }
+                        )
+                        if (showDetectedText) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = result.rawExtractedText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = Color.LightGray
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ViewfinderFrame(modifier: Modifier = Modifier, showInlineCaptureButtons: Boolean) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .border(2.dp, EmeraldPrimary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clip(RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (activePreviewUri != null) {
+                AsyncImage(
+                    model = activePreviewUri,
+                    contentDescription = "Receipt Image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.75f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    val sideLabel = when {
+                        selectedImageUris.size == 2 && selectedPreviewIndex == 0 -> "Front (1/2)"
+                        selectedImageUris.size == 2 && selectedPreviewIndex == 1 -> "Back (2/2)"
+                        else -> "Photo ${selectedPreviewIndex + 1} of ${selectedImageUris.size}"
+                    }
+                    Text(
+                        text = sideLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = EmeraldPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+            }
+
+            if (selectedImageUris.isEmpty() && !isScanning && scanResult == null) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DocumentScanner,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Scan receipt with On-Device / Gemini OCR",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Take multiple photos (e.g. front & back) for a single receipt entry",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.LightGray,
+                        textAlign = TextAlign.Center
+                    )
+
+                    if (showInlineCaptureButtons) {
+                        Spacer(modifier = Modifier.height(24.dp))
+                        CapturePrimaryButtonsRow(onCamera = ::launchCamera, onGallery = ::launchGallery)
+                    }
+                }
+            } else if (isScanning) {
+                ScanningOverlay(
+                    photoCount = selectedImageUris.size,
+                    usingGemini = apiKey.isNotBlank()
+                )
+            } else if (scanResult != null && !separateResultPane) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.7f))
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ExtractedResultContent(scanResult!!)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ThumbnailStripSection() {
+        if (selectedImageUris.isNotEmpty() && !isScanning) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Receipt Photos (${selectedImageUris.size})",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { launchCamera() },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AddAPhoto,
+                            contentDescription = "Add Camera Photo",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (selectedImageUris.size == 1) "Add Back / Page" else "Camera",
+                            color = Color.White,
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { launchGallery() },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = "Add Gallery Photo",
+                            tint = Color.LightGray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Gallery", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(
+                    items = selectedImageUris,
+                    key = { _, uri -> uri.toString() }
+                ) { index, uri ->
+                    val isSelected = index == selectedPreviewIndex
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) EmeraldPrimary else Color.Gray,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { selectedPreviewIndex = index }
+                    ) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "Receipt Thumbnail ${index + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(topEnd = 6.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = Color.White,
+                                    fontSize = 10.sp
+                                )
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(CoralWarning)
+                                .clickable {
+                                    val removed = uri.toString()
+                                    val updated = selectedImageUriStrings - removed
+                                    selectedImageUriStrings = updated
+                                    selectedPreviewIndex = selectedPreviewIndex.coerceAtMost(
+                                        (updated.size - 1).coerceAtLeast(0)
+                                    )
+                                    scanResult = null
+                                    if (removed in sessionSavedUriStrings) {
+                                        sessionSavedUriStrings = sessionSavedUriStrings - removed
+                                        scope.launch(Dispatchers.IO) {
+                                            ReceiptImageStorage.deleteReceiptFiles(context, listOf(removed))
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove Photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ActionsFooterRow() {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showApiKeyInput = !showApiKeyInput }) {
+                    Icon(imageVector = Icons.Default.Key, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = if (showApiKeyInput) "Hide Key" else "API Key", color = Color.LightGray, fontSize = 12.sp)
+                }
+
+                if (selectedImageUris.isNotEmpty() && !isScanning) {
+                    TextButton(onClick = {
+                        val toDelete = sessionSavedUriStrings
+                        sessionSavedUriStrings = emptyList()
+                        selectedImageUriStrings = emptyList()
+                        selectedPreviewIndex = 0
+                        scanResult = null
+                        showDetectedText = false
+                        if (toDelete.isNotEmpty()) {
+                            scope.launch(Dispatchers.IO) {
+                                ReceiptImageStorage.deleteReceiptFiles(context, toDelete)
+                            }
+                        }
+                    }) {
+                        Text(text = "Clear All", color = Color.LightGray, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            if (scanResult != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { startScanning(selectedImageUris) },
+                        enabled = selectedImageUris.isNotEmpty()
+                    ) {
+                        Text(text = "Re-scan", color = Color.White, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            scanResult?.let { result ->
+                                sessionSavedUriStrings = emptyList()
+                                onReceiptScanned(result)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    ) {
+                        Text(
+                            text = if (scanResult!!.isSuccess) "Auto-Fill" else "Use Photo",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else if (selectedImageUris.isNotEmpty() && !isScanning) {
+                Button(
+                    onClick = { startScanning(selectedImageUris) },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val label = if (selectedImageUris.size == 1) {
+                        "Scan Receipt"
+                    } else {
+                        "Scan ${selectedImageUris.size} Photos"
+                    }
+                    Text(text = label, color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ControlDeckPane() {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ApiKeyFieldSection()
+
+                if (selectedImageUris.isEmpty() && !isScanning && scanResult == null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Capture or choose receipt photos below",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    CapturePrimaryButtonsRow(onCamera = ::launchCamera, onGallery = ::launchGallery)
+                }
+
+                if (scanResult != null) {
+                    ExtractedResultContent(scanResult!!)
+                }
+
+                if (selectedImageUris.isNotEmpty() && !isScanning) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ThumbnailStripSection()
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            ActionsFooterRow()
+        }
+    }
+
     Dialog(
         onDismissRequest = { dismissAndCleanup() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -271,510 +867,106 @@ fun ReceiptScannerModal(
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF0F172A)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = EmeraldPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "SpentFlow SmartScan",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        )
-                    }
-                    IconButton(onClick = { dismissAndCleanup() }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color.White
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Optional Gemini API Key Section (masked by default)
-                if (showApiKeyInput) {
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text("Gemini API Key (Optional)", color = Color.LightGray) },
-                        placeholder = { Text("Leave blank to use on-device ML Kit OCR", color = Color.Gray) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        visualTransformation = if (showApiKeyPlaintext) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            autoCorrectEnabled = false
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = { showApiKeyPlaintext = !showApiKeyPlaintext }) {
-                                Icon(
-                                    imageVector = if (showApiKeyPlaintext) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showApiKeyPlaintext) "Hide API Key" else "Show API Key",
-                                    tint = Color.LightGray
-                                )
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = EmeraldPrimary,
-                            unfocusedBorderColor = Color.Gray
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                // Main Viewfinder Frame & Preview
-                val activePreviewUri = selectedImageUris.getOrNull(
-                    selectedPreviewIndex.coerceIn(0, (selectedImageUris.size - 1).coerceAtLeast(0))
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .border(2.dp, EmeraldPrimary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .clip(RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (activePreviewUri != null) {
-                        AsyncImage(
-                            model = activePreviewUri,
-                            contentDescription = "Receipt Image",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.75f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            val sideLabel = when {
-                                selectedImageUris.size == 2 && selectedPreviewIndex == 0 -> "Front (1/2)"
-                                selectedImageUris.size == 2 && selectedPreviewIndex == 1 -> "Back (2/2)"
-                                else -> "Photo ${selectedPreviewIndex + 1} of ${selectedImageUris.size}"
-                            }
-                            Text(
-                                text = sideLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = EmeraldPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                        }
-                    }
-
-                    if (selectedImageUris.isEmpty() && !isScanning && scanResult == null) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DocumentScanner,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Scan receipt with On-Device / Gemini OCR",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                ),
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Take multiple photos (e.g. front & back) for a single receipt entry",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.LightGray,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(
-                                    onClick = { launchCamera() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-                                ) {
-                                    Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = null, tint = Color.Black)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Camera", color = Color.Black, fontWeight = FontWeight.Bold)
-                                }
-
-                                Button(
-                                    onClick = { launchGallery() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
-                                ) {
-                                    Icon(imageVector = Icons.Default.PhotoLibrary, contentDescription = null, tint = Color.White)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Gallery", color = Color.White)
-                                }
-                            }
-                        }
-                    } else if (isScanning) {
-                        // Infinite animation only runs while actively scanning
-                        ScanningOverlay(
-                            photoCount = selectedImageUris.size,
-                            usingGemini = apiKey.isNotBlank()
-                        )
-                    } else if (scanResult != null) {
-                        val result = scanResult!!
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.7f))
-                                .verticalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = if (result.isSuccess) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = if (result.isSuccess) EmeraldPrimary else AmberPending,
-                                    modifier = Modifier.size(48.dp)
-                                )
+            when {
+                tabletopPosture != null -> {
+                    // Galaxy Z Fold 8 Flex / Tabletop Mode: Preview above hinge, controls on flat bottom half
+                    TabletopSplitLayout(
+                        posture = tabletopPosture,
+                        modifier = Modifier.padding(16.dp),
+                        topMediaPane = {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                ModalHeader()
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = if (result.isSuccess) "Receipt Details Extracted" else "Manual Review Needed",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
+                                ViewfinderFrame(
+                                    modifier = Modifier.weight(1f),
+                                    showInlineCaptureButtons = false
                                 )
-                                if (result.isSuccess) {
-                                    val engineSuffix = if (result.engineUsed.isNotBlank()) " • ${result.engineUsed}" else ""
-                                    Text(
-                                        text = "Confidence: ${(result.confidenceScore * 100).toInt()}% • ${result.receiptUris.size} photo(s)$engineSuffix",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = EmeraldPrimary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                                if (!result.errorMessage.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = result.errorMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AmberPending,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            text = "MERCHANT: ${result.merchantName.ifBlank { "Not detected" }}",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = Color.White)
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = if (result.amount > 0.0) {
-                                                "AMOUNT: ${CurrencyUtils.formatAmount(result.amount, result.currency)} (${result.currency})"
-                                            } else {
-                                                "AMOUNT: Not detected"
-                                            },
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                                        )
-                                        if (result.extractedDateMillis != null) {
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "DATE: ${DateUtils.formatDate(result.extractedDateMillis)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color.LightGray
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "CATEGORY: ${result.category.displayName}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color.LightGray
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "PAYMENT: ${result.paymentMethod.label}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color.LightGray
-                                        )
-                                        if (result.rawExtractedText.isNotBlank()) {
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = if (showDetectedText) "Hide detected text" else "View detected text",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    color = EmeraldPrimary,
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                modifier = Modifier.clickable { showDetectedText = !showDetectedText }
-                                            )
-                                            if (showDetectedText) {
-                                                Spacer(modifier = Modifier.height(6.dp))
-                                                Text(
-                                                    text = result.rawExtractedText,
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                                    color = Color.LightGray
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            }
+                        },
+                        bottomControlsPane = {
+                            Box(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
+                                ControlDeckPane()
                             }
                         }
-                    }
+                    )
                 }
-
-                // Multi-photo Thumbnail Strip + Add More Controls
-                if (selectedImageUris.isNotEmpty() && !isScanning) {
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                isDualPaneScanner -> {
+                    // Unfolded landscape / Book posture: Viewfinder on left pane, OCR results & controls on right pane
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp)
                     ) {
-                        Text(
-                            text = "Receipt Photos (${selectedImageUris.size})",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
+                        ModalHeader()
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HingeAwareTwoPaneLayout(
+                            modifier = Modifier.weight(1f),
+                            defaultListWeight = 0.48f,
+                            listPane = {
+                                Box(modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
+                                    ViewfinderFrame(
+                                        modifier = Modifier.fillMaxSize(),
+                                        showInlineCaptureButtons = false
+                                    )
+                                }
+                            },
+                            detailPane = {
+                                Box(modifier = Modifier.fillMaxSize().padding(start = 12.dp)) {
+                                    ControlDeckPane()
+                                }
+                            }
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { launchCamera() },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AddAPhoto,
-                                    contentDescription = "Add Camera Photo",
-                                    tint = EmeraldPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (selectedImageUris.size == 1) "Add Back / Page" else "Camera",
-                                    color = Color.White,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { launchGallery() },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PhotoLibrary,
-                                    contentDescription = "Add Gallery Photo",
-                                    tint = Color.LightGray,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = "Gallery", color = Color.White, fontSize = 12.sp)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        itemsIndexed(
-                            items = selectedImageUris,
-                            key = { _, uri -> uri.toString() }
-                        ) { index, uri ->
-                            val isSelected = index == selectedPreviewIndex
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(
-                                        width = if (isSelected) 2.dp else 1.dp,
-                                        color = if (isSelected) EmeraldPrimary else Color.Gray,
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable { selectedPreviewIndex = index }
-                            ) {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = "Receipt Thumbnail ${index + 1}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(topEnd = 6.dp))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = "${index + 1}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = Color.White,
-                                            fontSize = 10.sp
-                                        )
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(3.dp)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(CoralWarning)
-                                        .clickable {
-                                            val removed = uri.toString()
-                                            val updated = selectedImageUriStrings - removed
-                                            selectedImageUriStrings = updated
-                                            selectedPreviewIndex = selectedPreviewIndex.coerceAtMost(
-                                                (updated.size - 1).coerceAtLeast(0)
-                                            )
-                                            scanResult = null
-                                            if (removed in sessionSavedUriStrings) {
-                                                sessionSavedUriStrings = sessionSavedUriStrings - removed
-                                                scope.launch(Dispatchers.IO) {
-                                                    ReceiptImageStorage.deleteReceiptFiles(context, listOf(removed))
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Remove Photo",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Actions Footer
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { showApiKeyInput = !showApiKeyInput }) {
-                            Icon(imageVector = Icons.Default.Key, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = if (showApiKeyInput) "Hide Key" else "API Key", color = Color.LightGray, fontSize = 12.sp)
-                        }
-
+                else -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ModalHeader()
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ApiKeyFieldSection()
+                        ViewfinderFrame(
+                            modifier = Modifier.weight(1f),
+                            showInlineCaptureButtons = true
+                        )
                         if (selectedImageUris.isNotEmpty() && !isScanning) {
-                            TextButton(onClick = {
-                                val toDelete = sessionSavedUriStrings
-                                sessionSavedUriStrings = emptyList()
-                                selectedImageUriStrings = emptyList()
-                                selectedPreviewIndex = 0
-                                scanResult = null
-                                showDetectedText = false
-                                if (toDelete.isNotEmpty()) {
-                                    scope.launch(Dispatchers.IO) {
-                                        ReceiptImageStorage.deleteReceiptFiles(context, toDelete)
-                                    }
-                                }
-                            }) {
-                                Text(text = "Clear All", color = Color.LightGray, fontSize = 12.sp)
-                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ThumbnailStripSection()
                         }
-                    }
-
-                    if (scanResult != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = { startScanning(selectedImageUris) },
-                                enabled = selectedImageUris.isNotEmpty()
-                            ) {
-                                Text(text = "Re-scan", color = Color.White, fontSize = 12.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    scanResult?.let { result ->
-                                        // Hand off saved files to the expense editor (do not delete on modal close)
-                                        sessionSavedUriStrings = emptyList()
-                                        onReceiptScanned(result)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-                            ) {
-                                Text(
-                                    text = if (scanResult!!.isSuccess) "Auto-Fill" else "Use Photo",
-                                    color = Color.Black,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    } else if (selectedImageUris.isNotEmpty() && !isScanning) {
-                        Button(
-                            onClick = { startScanning(selectedImageUris) },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            val label = if (selectedImageUris.size == 1) {
-                                "Scan Receipt"
-                            } else {
-                                "Scan ${selectedImageUris.size} Photos"
-                            }
-                            Text(text = label, color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ActionsFooterRow()
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CapturePrimaryButtonsRow(
+    onCamera: () -> Unit,
+    onGallery: () -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = onCamera,
+            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+        ) {
+            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = null, tint = Color.Black)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Camera", color = Color.Black, fontWeight = FontWeight.Bold)
+        }
+
+        Button(
+            onClick = onGallery,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
+        ) {
+            Icon(imageVector = Icons.Default.PhotoLibrary, contentDescription = null, tint = Color.White)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Gallery", color = Color.White)
         }
     }
 }

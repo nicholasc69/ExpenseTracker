@@ -3,6 +3,7 @@ package com.spentflow.tracker.ui.screens.expenses
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +20,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -31,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,8 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.data.model.ExpenseCategory
+import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
+import com.spentflow.tracker.ui.screens.reports.ReportViewModel
+import com.spentflow.tracker.ui.screens.trips.TripViewModel
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.OcrScanResult
 
@@ -49,11 +57,21 @@ import com.spentflow.tracker.utils.OcrScanResult
 fun ExpenseListScreen(
     viewModel: ExpenseViewModel,
     onNavigateToAddExpense: (Long?, Long?) -> Unit,
-    onReceiptScannedAutoFill: (OcrScanResult) -> Unit
+    onReceiptScannedAutoFill: (OcrScanResult) -> Unit,
+    selectedExpenseId: Long? = null,
+    onSelectExpense: (Long?) -> Unit = {},
+    tripViewModel: TripViewModel? = null,
+    reportViewModel: ReportViewModel? = null,
+    onNavigateToSettings: (() -> Unit)? = null
 ) {
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     var showScannerModal by rememberSaveable { mutableStateOf(false) }
+
+    val effectiveSelectedExpenseId = remember(selectedExpenseId, uiState.expenses) {
+        selectedExpenseId?.takeIf { id -> uiState.expenses.any { it.id == id } }
+    }
 
     if (showScannerModal) {
         ReceiptScannerModal(
@@ -65,137 +83,184 @@ fun ExpenseListScreen(
         )
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                FloatingActionButton(
-                    onClick = { showScannerModal = true },
-                    containerColor = EmeraldPrimary,
-                    contentColor = Color.Black,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                ) {
-                    Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Scan Receipt")
-                }
+    @Composable
+    fun ExpenseListPane() {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            floatingActionButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    FloatingActionButton(
+                        onClick = { showScannerModal = true },
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color.Black,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Scan Receipt")
+                    }
 
-                FloatingActionButton(
-                    onClick = { onNavigateToAddExpense(null, null) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = "Add Expense")
-                }
-            }
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "All Expenses",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Search Bar (immediate local echo, debounced filtering in ViewModel)
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { viewModel.onSearchQueryChanged(it) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(text = "Search merchant, notes...") },
-                leadingIcon = { Icon(imageVector = Icons.Default.Search, contentDescription = null) },
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                ),
-                singleLine = true
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Category Filter Bar
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "all_categories") {
-                    FilterChip(
-                        selected = uiState.selectedCategory == null,
-                        onClick = { viewModel.onCategoryFilterChanged(null) },
-                        label = { Text(text = "All Categories") }
-                    )
-                }
-
-                items(items = ExpenseCategory.entries, key = { it.name }) { category ->
-                    FilterChip(
-                        selected = uiState.selectedCategory == category,
+                    FloatingActionButton(
                         onClick = {
-                            viewModel.onCategoryFilterChanged(
-                                if (uiState.selectedCategory == category) null else category
-                            )
+                            onSelectExpense(null)
+                            onNavigateToAddExpense(null, null)
                         },
-                        label = { Text(text = category.displayName) }
-                    )
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) {
+                        Icon(imageVector = Icons.Default.Add, contentDescription = "Add Expense")
+                    }
                 }
             }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(horizontal = 16.dp)
+            ) {
+                Spacer(modifier = Modifier.height(16.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "All Expenses",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
 
-            // Expenses List
-            when {
-                uiState.isLoading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-                uiState.filteredExpenses.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (onNavigateToSettings != null) {
+                        IconButton(onClick = onNavigateToSettings) {
                             Icon(
-                                imageVector = Icons.Default.Receipt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "No expenses found",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(items = uiState.filteredExpenses, key = { it.id }) { expense ->
-                            ExpenseCard(
-                                expense = expense,
-                                onClick = { onNavigateToAddExpense(expense.id, null) },
-                                homeCurrency = uiState.homeCurrency
-                            )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Search Bar (immediate local echo, debounced filtering in ViewModel)
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { viewModel.onSearchQueryChanged(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(text = "Search merchant, notes...") },
+                    leadingIcon = { Icon(imageVector = Icons.Default.Search, contentDescription = null) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Category Filter Bar
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "all_categories") {
+                        FilterChip(
+                            selected = uiState.selectedCategory == null,
+                            onClick = { viewModel.onCategoryFilterChanged(null) },
+                            label = { Text(text = "All Categories") }
+                        )
+                    }
+
+                    items(items = ExpenseCategory.entries, key = { it.name }) { category ->
+                        FilterChip(
+                            selected = uiState.selectedCategory == category,
+                            onClick = {
+                                viewModel.onCategoryFilterChanged(
+                                    if (uiState.selectedCategory == category) null else category
+                                )
+                            },
+                            label = { Text(text = category.displayName) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Expenses List
+                when {
+                    uiState.isLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
                         }
-                        item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                    }
+                    uiState.filteredExpenses.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Default.Receipt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "No expenses found",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(items = uiState.filteredExpenses, key = { it.id }) { expense ->
+                                ExpenseCard(
+                                    expense = expense,
+                                    onClick = {
+                                        onSelectExpense(expense.id)
+                                        onNavigateToAddExpense(expense.id, null)
+                                    },
+                                    homeCurrency = uiState.homeCurrency,
+                                    isSelected = adaptiveInfo.useTwoPaneListDetail && expense.id == effectiveSelectedExpenseId
+                                )
+                            }
+                            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (adaptiveInfo.useTwoPaneListDetail) {
+        HingeAwareTwoPaneLayout(
+            listPane = { ExpenseListPane() },
+            detailPane = {
+                AddEditExpenseScreen(
+                    expenseId = effectiveSelectedExpenseId,
+                    prefilledReportId = null,
+                    prefilledTripId = null,
+                    viewModel = viewModel,
+                    tripViewModel = tripViewModel,
+                    reportViewModel = reportViewModel,
+                    onNavigateBack = { onSelectExpense(null) },
+                    isEmbedded = true
+                )
+            }
+        )
+    } else {
+        ExpenseListPane()
     }
 }

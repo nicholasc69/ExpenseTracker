@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -30,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.spentflow.tracker.ui.adaptive.FoldablePosture
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
+import com.spentflow.tracker.ui.adaptive.TabletopSplitLayout
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import kotlinx.coroutines.launch
 
@@ -78,9 +84,185 @@ fun ReceiptViewerDialog(
 ) {
     if (receiptUris.isEmpty()) return
 
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
+    val tabletopPosture = adaptiveInfo.posture as? FoldablePosture.Tabletop
+
     val safeInitial = initialIndex.coerceIn(0, receiptUris.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeInitial) { receiptUris.size }
     val scope = rememberCoroutineScope()
+
+    @Composable
+    fun TopHeaderBar() {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.8f))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = merchantName,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White)
+                )
+                Text(
+                    text = if (receiptUris.size > 1) {
+                        "Photo ${pagerState.currentPage + 1} of ${receiptUris.size} • Pinch or double-tap to zoom"
+                    } else {
+                        "Pinch or double-tap to zoom"
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(color = EmeraldPrimary)
+                )
+            }
+
+            IconButton(onClick = onDismiss) {
+                Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+            }
+        }
+    }
+
+    @Composable
+    fun ZoomableReceiptPager(modifier: Modifier = Modifier, showOverlayArrows: Boolean) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                key = { page -> receiptUris[page] },
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                var scale by remember(page) { mutableFloatStateOf(1f) }
+                var offset by remember(page) { mutableStateOf(Offset.Zero) }
+                val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                    val newScale = (scale * zoomChange).coerceIn(1f, 4f)
+                    scale = newScale
+                    offset = if (newScale > 1f) {
+                        offset + panChange
+                    } else {
+                        Offset.Zero
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.DarkGray),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(page) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                }
+                            )
+                        }
+                        .transformable(state = transformState, enabled = scale > 1f)
+                ) {
+                    AsyncImage(
+                        model = receiptUris[page],
+                        contentDescription = "Full Receipt Photo ${page + 1}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y
+                            )
+                    )
+                }
+            }
+
+            if (showOverlayArrows && receiptUris.size > 1) {
+                if (pagerState.currentPage > 0) {
+                    IconButton(
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 8.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = "Previous Photo",
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                if (pagerState.currentPage < receiptUris.lastIndex) {
+                    IconButton(
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 8.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Next Photo",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ThumbnailStrip() {
+        if (receiptUris.size > 1) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.85f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+            ) {
+                itemsIndexed(
+                    items = receiptUris,
+                    key = { _, uri -> uri }
+                ) { index, uri ->
+                    val isSelected = index == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) EmeraldPrimary else Color.Gray,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                scope.launch { pagerState.animateScrollToPage(index) }
+                            }
+                    ) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "Thumbnail ${index + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -92,173 +274,67 @@ fun ReceiptViewerDialog(
                 .systemBarsPadding(),
             color = Color.Black
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.8f))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = merchantName,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White)
+            if (tabletopPosture != null) {
+                // Galaxy Z Fold 8 Flex / Tabletop Mode: Receipt photo above hinge, controls & thumbnails below
+                TabletopSplitLayout(
+                    posture = tabletopPosture,
+                    topMediaPane = {
+                        ZoomableReceiptPager(
+                            modifier = Modifier.fillMaxSize(),
+                            showOverlayArrows = false
                         )
-                        Text(
-                            text = if (receiptUris.size > 1) {
-                                "Photo ${pagerState.currentPage + 1} of ${receiptUris.size} • Pinch or double-tap to zoom"
-                            } else {
-                                "Pinch or double-tap to zoom"
-                            },
-                            style = MaterialTheme.typography.labelMedium.copy(color = EmeraldPrimary)
-                        )
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
-                    }
-                }
-
-                // Receipt Full Image Pager View
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        key = { page -> receiptUris[page] },
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        var scale by remember(page) { mutableFloatStateOf(1f) }
-                        var offset by remember(page) { mutableStateOf(Offset.Zero) }
-                        val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
-                            scale = newScale
-                            offset = if (newScale > 1f) {
-                                offset + panChange
-                            } else {
-                                Offset.Zero
-                            }
-                        }
-
-                        Card(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.DarkGray),
+                    },
+                    bottomControlsPane = {
+                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(page) {
-                                    detectTapGestures(
-                                        onDoubleTap = {
-                                            if (scale > 1f) {
-                                                scale = 1f
-                                                offset = Offset.Zero
-                                            } else {
-                                                scale = 2.5f
-                                            }
-                                        }
-                                    )
-                                }
-                                .transformable(state = transformState, enabled = scale > 1f)
+                                .background(Color(0xFF0F172A))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            AsyncImage(
-                                model = receiptUris[page],
-                                contentDescription = "Full Receipt Photo ${page + 1}",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer(
-                                        scaleX = scale,
-                                        scaleY = scale,
-                                        translationX = offset.x,
-                                        translationY = offset.y
-                                    )
-                            )
-                        }
-                    }
+                            TopHeaderBar()
 
-                    if (receiptUris.size > 1) {
-                        if (pagerState.currentPage > 0) {
-                            IconButton(
-                                onClick = {
-                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(start = 8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.65f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChevronLeft,
-                                    contentDescription = "Previous Photo",
-                                    tint = Color.White
-                                )
-                            }
-                        }
-
-                        if (pagerState.currentPage < receiptUris.lastIndex) {
-                            IconButton(
-                                onClick = {
-                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(end = 8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.65f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = "Next Photo",
-                                    tint = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Bottom Thumbnail Strip for Multi-Photo Receipts
-                if (receiptUris.size > 1) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.85f))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-                    ) {
-                        itemsIndexed(
-                            items = receiptUris,
-                            key = { _, uri -> uri }
-                        ) { index, uri ->
-                            val isSelected = index == pagerState.currentPage
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(
-                                        width = if (isSelected) 2.dp else 1.dp,
-                                        color = if (isSelected) EmeraldPrimary else Color.Gray,
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable {
-                                        scope.launch { pagerState.animateScrollToPage(index) }
+                            if (receiptUris.size > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                                        },
+                                        enabled = pagerState.currentPage > 0
+                                    ) {
+                                        Icon(imageVector = Icons.Default.ChevronLeft, contentDescription = null, tint = Color.White)
+                                        Text("Previous", color = Color.White)
                                     }
-                            ) {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = "Thumbnail ${index + 1}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                        },
+                                        enabled = pagerState.currentPage < receiptUris.lastIndex
+                                    ) {
+                                        Text("Next", color = Color.White)
+                                        Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = Color.White)
+                                    }
+                                }
                             }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+                            ThumbnailStrip()
                         }
                     }
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    TopHeaderBar()
+                    ZoomableReceiptPager(
+                        modifier = Modifier.weight(1f),
+                        showOverlayArrows = true
+                    )
+                    ThumbnailStrip()
                 }
             }
         }

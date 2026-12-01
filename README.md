@@ -31,17 +31,22 @@ Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Devi
 - **Category Breakdown**: Donut charts showing distribution across Travel, Lodging, Meals, Software, and Office Supplies.
 - **Top Merchants**: Automatic identification of top vendor spending.
 
+### 📱 Samsung Galaxy Z Fold 8 & Foldable Adaptive UI
+- **Cover & Inner Display Continuity**: Adapts automatically between a crisp **5-tab bottom `NavigationBar`** on the 5.5" (16:10) cover screen and a **6-item left `NavigationRail`** on the 7.6" (4:3) QXGA+ unfolded display and Samsung DeX.
+- **Hinge-Aware Master-Detail**: Side-by-side two-pane flows for **Expenses**, **Business Trips**, and **Expense Reports**, plus 2-column grids for **Dashboard**, **Analytics**, and **Settings** that align cleanly around physical vertical fold bounds (`FoldingFeature`).
+- **Flex / Tabletop Mode**: Half-opened horizontal posture places receipt viewfinders, full-screen receipt photos, and rendered PDF pages above the hinge crease while keeping OCR results, page steppers, and controls on the flat bottom half.
+
 ---
 
 ## 🛠️ Tech Stack & Architecture
 
-- **UI Framework**: Jetpack Compose (100% Kotlin UI) with Material 3 (Emerald Design System)
+- **UI Framework**: Jetpack Compose (100% Kotlin UI) with Material 3 (Emerald Design System), `material3-window-size-class` & Jetpack WindowManager (`androidx.window:window:1.5.1`)
 - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern with Kotlin `StateFlow` and `combine` reactive streams
 - **Database**: Room v3 with KSP (Kotlin Symbol Processing) & SQLite
 - **Machine Learning**: Google ML Kit Text Recognition
 - **Networking**: `HttpURLConnection` for lightweight ExchangeRate-API & Nominatim queries
 - **Export Engines**: Android `PdfDocument` API + CSV Exporter
-- **Target SDK**: Android 16 (SDK 36) | **Compile SDK**: SDK 37 | **Min SDK**: SDK 26
+- **Target SDK**: Android 17 (SDK 37) | **Compile SDK**: SDK 37.1 | **Min SDK**: SDK 26
 
 ---
 

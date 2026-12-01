@@ -1,6 +1,15 @@
 package com.spentflow.tracker.ui.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Dashboard
@@ -15,15 +24,24 @@ import androidx.compose.material.icons.outlined.FlightTakeoff
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -32,6 +50,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.spentflow.tracker.ui.adaptive.AdaptiveNavigationMode
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.screens.analytics.AnalyticsScreen
 import com.spentflow.tracker.ui.screens.analytics.AnalyticsViewModel
 import com.spentflow.tracker.ui.screens.dashboard.DashboardScreen
@@ -65,7 +85,14 @@ val bottomNavItems = listOf(
     BottomNavItem("Settings", Screen.Settings.route, Icons.Filled.Settings, Icons.Outlined.Settings)
 )
 
-private val BOTTOM_BAR_ROUTES = setOf(
+/**
+ * 5 primary destinations shown in the bottom NavigationBar on Compact displays
+ * (e.g. Samsung Galaxy Z Fold 8 5.5" 16:10 cover screen) so labels never truncate.
+ * Settings remains accessible via top-header action icons on Compact and as the 6th item in NavigationRail when unfolded.
+ */
+val compactBottomNavItems = bottomNavItems.filterNot { it.route == Screen.Settings.route }
+
+private val TOP_LEVEL_ROUTES = setOf(
     Screen.Dashboard.route,
     Screen.ExpenseList.route,
     Screen.TripList.route,
@@ -73,6 +100,8 @@ private val BOTTOM_BAR_ROUTES = setOf(
     Screen.Analytics.route,
     Screen.Settings.route
 )
+
+private val COMPACT_BOTTOM_BAR_ROUTES = TOP_LEVEL_ROUTES - Screen.Settings.route
 
 @Composable
 fun AppNavigation(
@@ -84,9 +113,14 @@ fun AppNavigation(
     settingsViewModel: SettingsViewModel,
     navController: NavHostController = rememberNavController()
 ) {
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomBar = currentRoute in BOTTOM_BAR_ROUTES
+
+    // Fold/unfold continuity selection IDs for two-pane list-detail views
+    var selectedTripId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedReportId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedExpenseId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     fun navigateToTab(route: String) {
         navController.navigate(route) {
@@ -98,50 +132,86 @@ fun AppNavigation(
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    bottomNavItems.forEach { item ->
-                        val selected = currentRoute == item.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navigateToTab(item.route) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                    contentDescription = item.title
-                                )
-                            },
-                            label = { Text(item.title) }
-                        )
+    val openSettingsFromCompactHeader: (() -> Unit)? =
+        if (adaptiveInfo.navigationMode == AdaptiveNavigationMode.BOTTOM_BAR_COMPACT) {
+            { navController.navigate(Screen.Settings.route) { launchSingleTop = true } }
+        } else {
+            null
+        }
+
+    // Seamless Cover -> Unfolded transition: if viewing a standalone TripDetail or ReportDetail
+    // on the cover screen and unfolding into Two-Pane mode, promote that ID into the two-pane host.
+    LaunchedEffect(adaptiveInfo.useTwoPaneListDetail, currentRoute, navBackStackEntry) {
+        if (!adaptiveInfo.useTwoPaneListDetail) return@LaunchedEffect
+        when (currentRoute) {
+            Screen.TripDetail.route -> {
+                val activeTripId = navBackStackEntry?.arguments?.getLong("tripId")
+                if (activeTripId != null && activeTripId > 0L) {
+                    selectedTripId = activeTripId
+                    val poppedToList = navController.previousBackStackEntry?.destination?.route == Screen.TripList.route
+                    if (poppedToList) {
+                        navController.popBackStack()
+                    } else {
+                        navController.popBackStack()
+                        navigateToTab(Screen.TripList.route)
+                    }
+                }
+            }
+            Screen.ReportDetail.route -> {
+                val activeReportId = navBackStackEntry?.arguments?.getLong("reportId")
+                if (activeReportId != null && activeReportId > 0L) {
+                    selectedReportId = activeReportId
+                    val poppedToList = navController.previousBackStackEntry?.destination?.route == Screen.ReportList.route
+                    if (poppedToList) {
+                        navController.popBackStack()
+                    } else {
+                        navController.popBackStack()
+                        navigateToTab(Screen.ReportList.route)
                     }
                 }
             }
         }
-    ) { paddingValues ->
+    }
+
+    val useRail = adaptiveInfo.navigationMode == AdaptiveNavigationMode.NAVIGATION_RAIL
+    val showRail = useRail && currentRoute in TOP_LEVEL_ROUTES
+    val showCompactBottomBar = !useRail && currentRoute in COMPACT_BOTTOM_BAR_ROUTES
+
+    @Composable
+    fun AppNavHost(modifier: Modifier = Modifier) {
         NavHost(
             navController = navController,
             startDestination = Screen.Dashboard.route,
-            modifier = Modifier.padding(paddingValues)
+            modifier = modifier
         ) {
             composable(Screen.Dashboard.route) {
                 DashboardScreen(
                     viewModel = dashboardViewModel,
                     onNavigateToAddExpense = { expenseId, reportId ->
                         expenseViewModel.setPendingOcrResult(null)
-                        navController.navigate(Screen.AddEditExpense.createRoute(expenseId, reportId, null))
+                        if (adaptiveInfo.useTwoPaneListDetail && reportId == null) {
+                            selectedExpenseId = expenseId
+                            navigateToTab(Screen.ExpenseList.route)
+                        } else {
+                            navController.navigate(Screen.AddEditExpense.createRoute(expenseId, reportId, null))
+                        }
                     },
                     onNavigateToExpenseList = { navigateToTab(Screen.ExpenseList.route) },
                     onNavigateToReportList = { navigateToTab(Screen.ReportList.route) },
                     onNavigateToReportDetail = { reportId ->
-                        navController.navigate(Screen.ReportDetail.createRoute(reportId))
+                        selectedReportId = reportId
+                        if (adaptiveInfo.useTwoPaneListDetail) {
+                            navigateToTab(Screen.ReportList.route)
+                        } else {
+                            navController.navigate(Screen.ReportDetail.createRoute(reportId))
+                        }
                     },
                     onNavigateToCreateReport = { navController.navigate(Screen.CreateReport.route) },
                     onReceiptScannedAutoFill = { ocrResult ->
                         expenseViewModel.setPendingOcrResult(ocrResult)
                         navController.navigate(Screen.AddEditExpense.createRoute(null, null, null))
-                    }
+                    },
+                    onNavigateToSettings = openSettingsFromCompactHeader
                 )
             }
 
@@ -150,12 +220,25 @@ fun AppNavigation(
                     viewModel = expenseViewModel,
                     onNavigateToAddExpense = { expenseId, reportId ->
                         expenseViewModel.setPendingOcrResult(null)
-                        navController.navigate(Screen.AddEditExpense.createRoute(expenseId, reportId, null))
+                        if (adaptiveInfo.useTwoPaneListDetail && reportId == null) {
+                            selectedExpenseId = expenseId
+                        } else {
+                            navController.navigate(Screen.AddEditExpense.createRoute(expenseId, reportId, null))
+                        }
                     },
                     onReceiptScannedAutoFill = { ocrResult ->
                         expenseViewModel.setPendingOcrResult(ocrResult)
-                        navController.navigate(Screen.AddEditExpense.createRoute(null, null, null))
-                    }
+                        if (adaptiveInfo.useTwoPaneListDetail) {
+                            selectedExpenseId = null
+                        } else {
+                            navController.navigate(Screen.AddEditExpense.createRoute(null, null, null))
+                        }
+                    },
+                    selectedExpenseId = selectedExpenseId,
+                    onSelectExpense = { id -> selectedExpenseId = id },
+                    tripViewModel = tripViewModel,
+                    reportViewModel = reportViewModel,
+                    onNavigateToSettings = openSettingsFromCompactHeader
                 )
             }
 
@@ -163,8 +246,30 @@ fun AppNavigation(
                 TripListScreen(
                     viewModel = tripViewModel,
                     onNavigateToTripDetail = { tripId ->
-                        navController.navigate(Screen.TripDetail.createRoute(tripId))
-                    }
+                        selectedTripId = tripId
+                        if (!adaptiveInfo.useTwoPaneListDetail) {
+                            navController.navigate(Screen.TripDetail.createRoute(tripId))
+                        }
+                    },
+                    selectedTripId = selectedTripId,
+                    onSelectTrip = { tripId -> selectedTripId = tripId },
+                    onNavigateToAddExpenseToTrip = { tId ->
+                        expenseViewModel.setPendingOcrResult(null)
+                        navController.navigate(Screen.AddEditExpense.createRoute(null, null, tId))
+                    },
+                    onNavigateToEditExpense = { expenseId ->
+                        expenseViewModel.setPendingOcrResult(null)
+                        navController.navigate(Screen.AddEditExpense.createRoute(expenseId, null, null))
+                    },
+                    onNavigateToReportDetail = { reportId ->
+                        selectedReportId = reportId
+                        if (adaptiveInfo.useTwoPaneListDetail) {
+                            navigateToTab(Screen.ReportList.route)
+                        } else {
+                            navController.navigate(Screen.ReportDetail.createRoute(reportId))
+                        }
+                    },
+                    onNavigateToSettings = openSettingsFromCompactHeader
                 )
             }
 
@@ -190,6 +295,7 @@ fun AppNavigation(
                         navController.navigate(Screen.AddEditExpense.createRoute(expenseId, null, null))
                     },
                     onNavigateToReportDetail = { reportId ->
+                        selectedReportId = reportId
                         navController.navigate(Screen.ReportDetail.createRoute(reportId))
                     }
                 )
@@ -235,9 +341,23 @@ fun AppNavigation(
                 ReportListScreen(
                     viewModel = reportViewModel,
                     onNavigateToReportDetail = { reportId ->
-                        navController.navigate(Screen.ReportDetail.createRoute(reportId))
+                        selectedReportId = reportId
+                        if (!adaptiveInfo.useTwoPaneListDetail) {
+                            navController.navigate(Screen.ReportDetail.createRoute(reportId))
+                        }
                     },
-                    onNavigateToCreateReport = { navController.navigate(Screen.CreateReport.route) }
+                    onNavigateToCreateReport = { navController.navigate(Screen.CreateReport.route) },
+                    selectedReportId = selectedReportId,
+                    onSelectReport = { reportId -> selectedReportId = reportId },
+                    onNavigateToAddExpenseToReport = { rId ->
+                        expenseViewModel.setPendingOcrResult(null)
+                        navController.navigate(Screen.AddEditExpense.createRoute(null, rId, null))
+                    },
+                    onNavigateToEditExpense = { expenseId ->
+                        expenseViewModel.setPendingOcrResult(null)
+                        navController.navigate(Screen.AddEditExpense.createRoute(expenseId, null, null))
+                    },
+                    onNavigateToSettings = openSettingsFromCompactHeader
                 )
             }
 
@@ -271,20 +391,113 @@ fun AppNavigation(
                     expenseViewModel = expenseViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onReportCreated = { newReportId ->
-                        navController.navigate(Screen.ReportDetail.createRoute(newReportId)) {
-                            popUpTo(Screen.CreateReport.route) { inclusive = true }
+                        selectedReportId = newReportId
+                        if (adaptiveInfo.useTwoPaneListDetail) {
+                            navController.popBackStack(Screen.CreateReport.route, inclusive = true)
+                            navigateToTab(Screen.ReportList.route)
+                        } else {
+                            navController.navigate(Screen.ReportDetail.createRoute(newReportId)) {
+                                popUpTo(Screen.CreateReport.route) { inclusive = true }
+                            }
                         }
                     }
                 )
             }
 
             composable(Screen.Analytics.route) {
-                AnalyticsScreen(viewModel = analyticsViewModel)
+                AnalyticsScreen(
+                    viewModel = analyticsViewModel,
+                    onNavigateToSettings = openSettingsFromCompactHeader
+                )
             }
 
             composable(Screen.Settings.route) {
-                SettingsScreen(viewModel = settingsViewModel)
+                val canGoBackOnCompact = adaptiveInfo.navigationMode == AdaptiveNavigationMode.BOTTOM_BAR_COMPACT &&
+                    navController.previousBackStackEntry != null
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onNavigateBack = if (canGoBackOnCompact) {
+                        { navController.popBackStack() }
+                    } else {
+                        null
+                    }
+                )
             }
+        }
+    }
+
+    if (useRail) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars)
+        ) {
+            if (showRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    bottomNavItems.forEach { item ->
+                        val selected = currentRoute == item.route
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { navigateToTab(item.route) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    contentDescription = item.title
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = item.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                AppNavHost(modifier = Modifier.fillMaxSize())
+            }
+        }
+    } else {
+        Scaffold(
+            bottomBar = {
+                if (showCompactBottomBar) {
+                    NavigationBar {
+                        compactBottomNavItems.forEach { item ->
+                            val selected = currentRoute == item.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateToTab(item.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.title
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = item.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        ) { paddingValues ->
+            AppNavHost(modifier = Modifier.padding(paddingValues))
         }
     }
 }

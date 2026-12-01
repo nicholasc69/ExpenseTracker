@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spentflow.tracker.ui.adaptive.AdaptiveFormContainer
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.screens.expenses.ExpenseViewModel
@@ -95,13 +96,16 @@ fun CreateReportScreen(
             )
         }
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        AdaptiveFormContainer(
+            modifier = Modifier.padding(paddingValues),
+            maxWidth = 840.dp
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             item(key = "spacer_top") { Spacer(modifier = Modifier.height(8.dp)) }
 
             item(key = "field_title") {
@@ -223,6 +227,7 @@ fun CreateReportScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(30.dp))
+            }
             }
         }
     }

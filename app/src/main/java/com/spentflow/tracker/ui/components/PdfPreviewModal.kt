@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +52,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.createBitmap
 import com.spentflow.tracker.BuildConfig
+import com.spentflow.tracker.ui.adaptive.FoldablePosture
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
+import com.spentflow.tracker.ui.adaptive.TabletopSplitLayout
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -78,6 +83,9 @@ fun PdfPreviewModal(
     onDismiss: () -> Unit,
     onShare: () -> Unit
 ) {
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
+    val tabletopPosture = adaptiveInfo.posture as? FoldablePosture.Tabletop
+
     var currentPageIndex by rememberSaveable(pdfFile.absolutePath) { mutableIntStateOf(0) }
     var pageCount by remember(pdfFile.absolutePath) { mutableIntStateOf(0) }
     var currentBitmap by remember(pdfFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
@@ -110,7 +118,7 @@ fun PdfPreviewModal(
         }
     }
 
-    // Render requested page on Dispatchers.IO and recycle superseded bitmap cleanly
+    // Render requested page on Dispatchers.IO (up to QXGA+ bounds for crisp inner display viewing)
     LaunchedEffect(session, currentPageIndex) {
         val activeSession = session ?: return@LaunchedEffect
         val total = activeSession.renderer.pageCount
@@ -122,8 +130,8 @@ fun PdfPreviewModal(
                 if (activeSession.isClosed) return@withLock null
                 try {
                     activeSession.renderer.openPage(validIndex).use { page ->
-                        val targetWidth = (page.width * 2).coerceAtMost(2048)
-                        val targetHeight = (page.height * 2).coerceAtMost(2896)
+                        val targetWidth = (page.width * 3).coerceAtMost(2448)
+                        val targetHeight = (page.height * 3).coerceAtMost(3264)
                         val bitmap = createBitmap(targetWidth, targetHeight)
                         val canvas = android.graphics.Canvas(bitmap)
                         canvas.drawColor(android.graphics.Color.WHITE)
@@ -165,6 +173,71 @@ fun PdfPreviewModal(
         }
     }
 
+    @Composable
+    fun PdfCanvasPane(modifier: Modifier = Modifier) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(Color(0xFF334155))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val bitmap = currentBitmap
+            when {
+                bitmap != null && !bitmap.isRecycled -> {
+                    Card(
+                        shape = RoundedCornerShape(8.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "PDF Page ${currentPageIndex + 1}",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                errorMessage != null -> {
+                    Text(text = errorMessage!!, color = Color.White)
+                }
+                else -> {
+                    CircularProgressIndicator(color = EmeraldPrimary)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun PageStepperRow() {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = { if (currentPageIndex > 0) currentPageIndex-- },
+                enabled = pageCount > 0 && currentPageIndex > 0
+            ) {
+                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous Page")
+            }
+
+            Text(
+                text = if (pageCount > 0) "Page ${currentPageIndex + 1} of $pageCount" else "No pages",
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+            )
+
+            IconButton(
+                onClick = { if (currentPageIndex < pageCount - 1) currentPageIndex++ },
+                enabled = pageCount > 0 && currentPageIndex < pageCount - 1
+            ) {
+                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next Page")
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -175,94 +248,80 @@ fun PdfPreviewModal(
                 .systemBarsPadding(),
             color = MaterialTheme.colorScheme.background
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Modal Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "PDF Preview",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-
-                    TextButton(onClick = onShare) {
-                        Icon(imageVector = Icons.Default.Share, contentDescription = "Share PDF", tint = EmeraldPrimary)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share PDF", color = EmeraldPrimary, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                // Rendered Page Viewer
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(Color(0xFF334155))
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val bitmap = currentBitmap
-                    when {
-                        bitmap != null && !bitmap.isRecycled -> {
-                            Card(
-                                shape = RoundedCornerShape(8.dp),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                                modifier = Modifier.fillMaxSize()
+            if (tabletopPosture != null) {
+                // Galaxy Z Fold 8 Flex / Tabletop Mode: PDF page above hinge, toolbar & page stepper below
+                TabletopSplitLayout(
+                    posture = tabletopPosture,
+                    topMediaPane = {
+                        PdfCanvasPane(modifier = Modifier.fillMaxSize())
+                    },
+                    bottomControlsPane = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    bitmap = bitmap.asImageBitmap(),
-                                    contentDescription = "PDF Page ${currentPageIndex + 1}",
-                                    modifier = Modifier.fillMaxSize()
+                                Text(
+                                    text = "PDF Preview",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                                 )
+                                IconButton(onClick = onDismiss) {
+                                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
+                                }
+                            }
+
+                            PageStepperRow()
+
+                            Button(
+                                onClick = onShare,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.Share, contentDescription = null, tint = Color.Black)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Share PDF Report", color = Color.Black, fontWeight = FontWeight.Bold)
                             }
                         }
-                        errorMessage != null -> {
-                            Text(text = errorMessage!!, color = Color.White)
-                        }
-                        else -> {
-                            CircularProgressIndicator(color = EmeraldPrimary)
-                        }
                     }
-                }
-
-                // Bottom Page Control Navigation Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { if (currentPageIndex > 0) currentPageIndex-- },
-                        enabled = pageCount > 0 && currentPageIndex > 0
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous Page")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onDismiss) {
+                                Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "PDF Preview",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+
+                        TextButton(onClick = onShare) {
+                            Icon(imageVector = Icons.Default.Share, contentDescription = "Share PDF", tint = EmeraldPrimary)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share PDF", color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                        }
                     }
 
-                    Text(
-                        text = if (pageCount > 0) "Page ${currentPageIndex + 1} of $pageCount" else "No pages",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-
-                    IconButton(
-                        onClick = { if (currentPageIndex < pageCount - 1) currentPageIndex++ },
-                        enabled = pageCount > 0 && currentPageIndex < pageCount - 1
-                    ) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next Page")
-                    }
+                    PdfCanvasPane(modifier = Modifier.weight(1f))
+                    PageStepperRow()
                 }
             }
         }

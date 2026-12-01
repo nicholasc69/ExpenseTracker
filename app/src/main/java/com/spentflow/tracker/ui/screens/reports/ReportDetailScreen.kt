@@ -104,7 +104,8 @@ fun ReportDetailScreen(
     viewModel: ReportViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToAddExpenseToReport: (Long) -> Unit,
-    onNavigateToEditExpense: (Long) -> Unit
+    onNavigateToEditExpense: (Long) -> Unit,
+    isEmbedded: Boolean = false
 ) {
     val context = LocalContext.current
     val reportsState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -121,8 +122,10 @@ fun ReportDetailScreen(
                 TopAppBar(
                     title = { Text("Expense Report") },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        if (!isEmbedded) {
+                            IconButton(onClick = onNavigateBack) {
+                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
                         }
                     }
                 )
@@ -146,7 +149,8 @@ fun ReportDetailScreen(
 
     var pdfToPreviewPath by rememberSaveable { mutableStateOf<String?>(null) }
     val pdfToPreview = remember(pdfToPreviewPath) { pdfToPreviewPath?.let { File(it) }?.takeIf { it.exists() } }
-    var activeReceiptsForViewer by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
+    var viewerReceiptUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var viewerMerchantName by rememberSaveable { mutableStateOf("") }
     var showExportLayoutSheet by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var expenseViewModeName by rememberSaveable { mutableStateOf(InAppExpenseViewMode.CHRONOLOGICAL.name) }
@@ -219,11 +223,14 @@ fun ReportDetailScreen(
         )
     }
 
-    activeReceiptsForViewer?.let { (uris, merchantName) ->
+    if (viewerReceiptUris.isNotEmpty()) {
         ReceiptViewerDialog(
-            receiptUris = uris,
-            merchantName = merchantName,
-            onDismiss = { activeReceiptsForViewer = null }
+            receiptUris = viewerReceiptUris,
+            merchantName = viewerMerchantName.ifBlank { "Receipt Image" },
+            onDismiss = {
+                viewerReceiptUris = emptyList()
+                viewerMerchantName = ""
+            }
         )
     }
 
@@ -409,8 +416,10 @@ fun ReportDetailScreen(
             TopAppBar(
                 title = { Text(report.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (!isEmbedded) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {
@@ -708,7 +717,10 @@ fun ReportDetailScreen(
                                 Card(
                                     modifier = Modifier
                                         .size(width = 130.dp, height = 170.dp)
-                                        .clickable { activeReceiptsForViewer = Pair(exp.receiptUris, exp.merchant) },
+                                        .clickable {
+                                            viewerReceiptUris = exp.receiptUris
+                                            viewerMerchantName = exp.merchant
+                                        },
                                     shape = RoundedCornerShape(14.dp),
                                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                                 ) {
