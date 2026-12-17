@@ -11,13 +11,18 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Unit tests for [CurrencyUtils], [ExchangeRateApi], and [Trip] currency conversion and status calculations.
+ */
 class CurrencyAndTripMathTest {
 
+    /** Clears in-memory test exchange rates after each test case. */
     @After
     fun tearDown() {
         ExchangeRateApi.clearMemoryRatesForTest()
     }
 
+    /** Verifies a trip's custom home-currency rate is not misapplied to expenses in a third currency. */
     @Test
     fun testTripTotalSpentDoesNotMisapplyCustomExchangeRateToOtherCurrencies() {
         val trip = Trip(
@@ -41,6 +46,7 @@ class CurrencyAndTripMathTest {
         assertTrue("Home total in USD should be ~211.20, was $homeTotal", homeTotal in 205.0..220.0)
     }
 
+    /** Verifies a stored custom exchange rate is ignored when the requested home currency differs from its recorded target. */
     @Test
     fun testTripCustomExchangeRateIgnoredWhenHomeCurrencyChanges() {
         val trip = Trip(
@@ -61,6 +67,7 @@ class CurrencyAndTripMathTest {
         assertTrue("100 EUR in JPY should be > 10,000 JPY, was $totalInJpy", totalInJpy > 10_000.0)
     }
 
+    /** Verifies every currency referenced by [CityAutocomplete] has a valid fallback entry in [CurrencyData]. */
     @Test
     fun testAllCityAutocompleteCurrenciesExistInCurrencyData() {
         val requiredCodes = listOf("HKD", "AED", "SEK", "NOK", "DKK", "KRW", "CNY", "BRL", "MXN", "NZD")
@@ -73,6 +80,7 @@ class CurrencyAndTripMathTest {
         assertTrue("10,000 KRW should be < $20 USD, was $usd", usd in 5.0..15.0)
     }
 
+    /** Verifies live in-memory exchange rates override static fallback rates even without an Android context. */
     @Test
     fun testLiveInMemoryRatesTakePrecedenceWithoutContext() {
         ExchangeRateApi.setMemoryRatesForTest(mapOf("USD" to 1.0, "EUR" to 0.50))
@@ -80,6 +88,7 @@ class CurrencyAndTripMathTest {
         assertEquals(50.0, converted, 0.001)
     }
 
+    /** Verifies non-finite monetary inputs safely resolve to `0.0` and [Trip.isCurrentlyActive] enforces status and date bounds. */
     @Test
     fun testNonFiniteAmountsAndTripActiveStatus() {
         assertEquals(0.0, CurrencyUtils.convertCurrency(Double.NaN, "USD", "EUR"), 0.0)

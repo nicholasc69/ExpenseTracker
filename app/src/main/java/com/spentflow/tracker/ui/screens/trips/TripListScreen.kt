@@ -47,6 +47,23 @@ import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.TripCard
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
+/**
+ * Displays the list of business trips with [TripStatus] filter chips, trip creation via
+ * [CreateTripDialog], and an adaptive two-pane list-detail layout on larger or foldable displays.
+ *
+ * In two-pane mode (`useTwoPaneListDetail`), renders a [HingeAwareTwoPaneLayout] with an embedded
+ * [TripDetailScreen] for the active selection (falling back to the first visible trip). Creating a
+ * trip immediately selects it and invokes [onNavigateToTripDetail].
+ *
+ * @param viewModel ViewModel supplying trip list state, status filtering, and trip creation actions.
+ * @param onNavigateToTripDetail Invoked with a trip ID when selecting or creating a trip.
+ * @param selectedTripId Currently selected trip ID for list highlighting and two-pane detail display.
+ * @param onSelectTrip Invoked when the selected trip changes or is cleared in two-pane mode.
+ * @param onNavigateToAddExpenseToTrip Invoked with a trip ID from the embedded detail pane to add a receipt.
+ * @param onNavigateToEditExpense Invoked with an expense ID from the embedded detail pane to edit a receipt.
+ * @param onNavigateToReportDetail Invoked with a generated report ID from the embedded detail pane.
+ * @param onNavigateToSettings Optional callback to open settings; hides the settings button when `null`.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TripListScreen(
@@ -87,6 +104,7 @@ fun TripListScreen(
         )
     }
 
+    /** Renders the primary trip list scaffold, status filter chips, and trip cards. */
     @Composable
     fun TripListPane() {
         Scaffold(

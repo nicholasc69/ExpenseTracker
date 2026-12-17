@@ -91,12 +91,35 @@ import com.spentflow.tracker.ui.theme.PurpleBadge
 import com.spentflow.tracker.utils.CurrencyUtils
 import java.io.File
 
+/**
+ * Display modes for organizing and filtering expenses within [ReportDetailScreen].
+ *
+ * @property label Human-readable text shown on the corresponding filter chip.
+ */
 private enum class InAppExpenseViewMode(val label: String) {
+    /** Lists all report expenses in reverse chronological order. */
     CHRONOLOGICAL("All (Date)"),
+    /** Groups report expenses by [ExpenseCategory] with per-category subtotals. */
     BY_CATEGORY("By Category"),
+    /** Lists only expenses marked as reimbursable in reverse chronological order. */
     REIMBURSABLE_ONLY("Reimbursable Only")
 }
 
+/**
+ * Displays the full details of a single expense report, including financial totals, a category
+ * breakdown chart, filterable expense items, an attached receipts gallery, and export controls.
+ *
+ * Supports customizing PDF layout preferences via a modal bottom sheet, previewing and sharing
+ * generated PDF reports, exporting CSV files via [FileProvider], viewing multi-photo receipts
+ * in a full-screen dialog, and deleting the report without removing its underlying expenses.
+ *
+ * @param reportId Identifier of the report to display.
+ * @param viewModel ViewModel supplying report state, layout preferences, and export/delete actions.
+ * @param onNavigateBack Invoked when navigating back or after deleting the report.
+ * @param onNavigateToAddExpenseToReport Invoked with [reportId] when adding a new expense to this report.
+ * @param onNavigateToEditExpense Invoked with an expense ID when the user selects an expense card to edit.
+ * @param isEmbedded When `true`, hides the top bar back button for embedded two-pane presentation.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReportDetailScreen(
@@ -178,6 +201,7 @@ fun ReportDetailScreen(
         }
     }
 
+    /** Exports the current report to CSV and opens the system share sheet on success. */
     fun triggerCsvExport() {
         viewModel.exportReportToCsv(report) { csvFile ->
             if (csvFile != null) {
@@ -188,6 +212,7 @@ fun ReportDetailScreen(
         }
     }
 
+    /** Generates a PDF using the active layout settings and opens the in-app preview modal. */
     fun triggerPdfPreview() {
         viewModel.exportReportToPdf(report, layoutSettings) { pdfFile ->
             if (pdfFile != null) {
@@ -785,6 +810,12 @@ fun ReportDetailScreen(
     }
 }
 
+/**
+ * Returns the accent [Color] used to represent [category] in the category breakdown bar and legend.
+ *
+ * @param category Expense category to map to a chart color.
+ * @return Distinct color corresponding to [category].
+ */
 private fun categoryColor(category: ExpenseCategory): Color {
     return when (category) {
         ExpenseCategory.FOOD_DINING -> EmeraldPrimary

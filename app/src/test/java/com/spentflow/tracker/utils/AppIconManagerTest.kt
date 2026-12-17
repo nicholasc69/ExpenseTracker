@@ -4,8 +4,12 @@ import android.content.pm.PackageManager
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+/**
+ * Unit tests for [AppIconManager.resolveCurrentIcon] launcher alias resolution logic.
+ */
 class AppIconManagerTest {
 
+    /** Verifies [AppIconVariant.FLOW_RECEIPT] is returned when no alias state is explicitly enabled. */
     @Test
     fun testDefaultFallbackReturnsFlowReceipt() {
         val states = emptyMap<AppIconVariant, Int>()
@@ -13,6 +17,7 @@ class AppIconManagerTest {
         assertEquals(AppIconVariant.FLOW_RECEIPT, current)
     }
 
+    /** Verifies [AppIconVariant.BOARDING_PASS] is resolved when its activity-alias is enabled. */
     @Test
     fun testExplicitlyEnabledBoardingPass() {
         val states = mapOf(
@@ -24,6 +29,7 @@ class AppIconManagerTest {
         assertEquals(AppIconVariant.BOARDING_PASS, current)
     }
 
+    /** Verifies [AppIconVariant.S_FLOW] is resolved when its activity-alias is enabled. */
     @Test
     fun testExplicitlyEnabledSFlow() {
         val states = mapOf(

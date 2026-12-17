@@ -38,6 +38,10 @@ import com.spentflow.tracker.data.model.CategorySpend
 import com.spentflow.tracker.data.model.MonthlySpend
 import com.spentflow.tracker.utils.CurrencyUtils
 
+/**
+ * Ordered 9-color categorical chart palette cycled across [DonutCategoryChart] arc segments
+ * and legend swatches.
+ */
 val CategoryColors = listOf(
     Color(0xFF00D46A), // Emerald
     Color(0xFF0075FF), // Blue
@@ -50,6 +54,17 @@ val CategoryColors = listOf(
     Color(0xFF9E9E9E)  // Grey
 )
 
+/**
+ * Canvas-rendered donut chart breaking down spending across categories alongside a top-5 legend.
+ *
+ * Displays a centered formatted total inside the ring and locale-formatted percentage shares in the
+ * legend, cycling through [CategoryColors]. Renders an empty-state placeholder message when
+ * [categorySpends] is empty or contains no positive finite totals.
+ *
+ * @param categorySpends List of [CategorySpend] aggregates to visualize.
+ * @param modifier [Modifier] applied to the outer container.
+ * @param currencyCode ISO 4217 currency code used to format the center total (defaults to `"USD"`).
+ */
 @Composable
 fun DonutCategoryChart(
     categorySpends: List<CategorySpend>,
@@ -168,6 +183,18 @@ fun DonutCategoryChart(
     }
 }
 
+/**
+ * Proportional vertical bar chart illustrating spending trends across months.
+ *
+ * Scales each bar height relative to the maximum finite monthly spend (with a `0.08f` minimum
+ * visible ratio), displays truncated whole-unit labels above each bar and 3-character month labels
+ * below, and switches automatically to horizontal scrolling when more than 6 months are present.
+ * Returns without rendering if [monthlySpends] is empty.
+ *
+ * @param monthlySpends Ordered list of [MonthlySpend] totals to chart.
+ * @param modifier [Modifier] applied to the root [Column].
+ * @param currencyCode ISO 4217 currency code used to format bar value labels (defaults to `"USD"`).
+ */
 @Composable
 fun MonthlyBarChart(
     monthlySpends: List<MonthlySpend>,

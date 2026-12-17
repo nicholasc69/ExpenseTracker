@@ -19,12 +19,35 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStreamWriter
 
+/**
+ * Manages full-database JSON backup export and atomic restore for trips, reports, and expenses.
+ *
+ * Security and data-integrity guarantees:
+ * - Supports optional passphrase-based AES-256-GCM encryption via [BackupCrypto].
+ * - Caps all URI reads at 25 MB ([MAX_BACKUP_BYTES]) to guard against memory exhaustion.
+ * - Validates schema version (`1..2`), required collections, numeric finiteness, foreign-key
+ *   references, currency codes, and canonical `filesDir/receipts/` containment for receipt URIs
+ *   *before* starting the destructive Room transaction so invalid files never wipe existing data.
+ *
+ * @param database Room [AppDatabase] backing trips, reports, and expenses.
+ * @param context Optional Android [Context] (stored as `applicationContext`) used to enforce
+ *   canonical `filesDir/receipts/` path containment when restoring receipt URIs.
+ */
 class BackupManager(
     private val database: AppDatabase,
     context: Context? = null
 ) {
     private val appContext: Context? = context?.applicationContext
 
+    /**
+     * Snapshots all trips, reports, and expenses inside a single Room transaction on [Dispatchers.IO]
+     * and serializes them into a pretty-printed version-2 backup JSON string.
+     *
+     * Omits non-finite/non-positive custom exchange rates and emits both the multi-photo
+     * `receiptUris` JSON array and the legacy serialized `receiptUri` field for compatibility.
+     *
+     * @return Pretty-printed UTF-8 JSON backup document.
+     */
     suspend fun createBackupJson(): String = withContext(Dispatchers.IO) {
         val (trips, reports, expenses) = database.withTransaction {
             Triple(
@@ -113,6 +136,19 @@ class BackupManager(
         return@withContext root.toString(2)
     }
 
+    /**
+     * Parses, validates, and atomically restores a SpentFlow backup JSON string into [database]
+     * on [Dispatchers.IO].
+     *
+     * If [jsonContent] is detected as an encrypted envelope via [BackupCrypto.isEncryptedBackup],
+     * it is decrypted with [passphrase] first. Existing database rows are only cleared and replaced
+     * inside a single Room transaction after [parseAndValidateBackup] succeeds in full.
+     *
+     * @param jsonContent Plaintext backup JSON or an encrypted [BackupCrypto] envelope string.
+     * @param passphrase Optional passphrase required when [jsonContent] is encrypted.
+     * @return `true` if the database was successfully restored, or `false` if decryption,
+     *   validation, database insertion, or memory allocation failed.
+     */
     suspend fun restoreBackupJson(
         jsonContent: String,
         passphrase: String? = null
@@ -154,6 +190,18 @@ class BackupManager(
         }
     }
 
+    /**
+     * Generates a full database backup and writes it as UTF-8 to the destination document [uri]
+     * on [Dispatchers.IO].
+     *
+     * When [passphrase] is non-null and non-empty, the JSON payload is encrypted via
+     * [BackupCrypto.encrypt] prior to writing.
+     *
+     * @param context Context whose `ContentResolver` is used to open [uri] for writing.
+     * @param uri Target Storage Access Framework (or content) URI.
+     * @param passphrase Optional encryption passphrase; omit or pass blank for plaintext JSON.
+     * @return `true` if the backup was written and flushed successfully, or `false` on error.
+     */
     suspend fun exportBackupToUri(
         context: Context,
         uri: Uri,
@@ -182,6 +230,15 @@ class BackupManager(
         }
     }
 
+    /**
+     * Inspects a backup document at [uri] on [Dispatchers.IO] to determine whether it requires a
+     * decryption passphrase before restoring.
+     *
+     * @param context Context whose `ContentResolver` is used to read [uri].
+     * @param uri Source backup document URI.
+     * @return `true` if the file is a valid encrypted SpentFlow backup envelope within [MAX_PEEK_BYTES],
+     *   or `false` otherwise.
+     */
     suspend fun peekIsEncrypted(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
             val text = readBoundedUtf8(context, uri, MAX_PEEK_BYTES) ?: return@withContext false
@@ -191,6 +248,15 @@ class BackupManager(
         }
     }
 
+    /**
+     * Reads a backup document from [uri] (capped at [MAX_BACKUP_BYTES]) on [Dispatchers.IO] and
+     * restores it into [database] via [restoreBackupJson].
+     *
+     * @param context Context whose `ContentResolver` is used to read [uri].
+     * @param uri Source backup document URI.
+     * @param passphrase Optional decryption passphrase if the document is encrypted.
+     * @return `true` if the backup was read, validated, and restored, or `false` on error or oversize file.
+     */
     suspend fun restoreBackupFromUri(
         context: Context,
         uri: Uri,
@@ -209,6 +275,15 @@ class BackupManager(
         }
     }
 
+    /**
+     * Reads UTF-8 text from [uri] in 8 KB chunks, aborting and returning `null` if the stream
+     * exceeds [maxBytes] to protect against memory exhaustion on oversized files.
+     *
+     * @param context Context providing `ContentResolver`.
+     * @param uri Source content URI to read.
+     * @param maxBytes Hard upper limit on bytes read.
+     * @return Decoded UTF-8 string, or `null` if the stream could not be opened or exceeded [maxBytes].
+     */
     private fun readBoundedUtf8(context: Context, uri: Uri, maxBytes: Int): String? {
         val inputStream: InputStream = context.contentResolver.openInputStream(uri) ?: return null
         return inputStream.use { stream ->
@@ -228,6 +303,14 @@ class BackupManager(
         }
     }
 
+    /**
+     * Validated, sanitized entity collections produced by [parseAndValidateBackup] and ready for
+     * atomic Room insertion.
+     *
+     * @property trips Validated [TripEntity] records.
+     * @property reports Validated [ReportEntity] records with verified `tripId` references.
+     * @property expenses Validated [ExpenseEntity] records with verified foreign keys and safe receipt URIs.
+     */
     internal data class ParsedBackup(
         val trips: List<TripEntity>,
         val reports: List<ReportEntity>,
@@ -240,6 +323,25 @@ class BackupManager(
         private const val MAX_BACKUP_BYTES = 25 * 1024 * 1024 // 25 MB
         private const val MAX_PEEK_BYTES = 25 * 1024 * 1024
 
+        /**
+         * Parses and strictly validates a plaintext SpentFlow backup JSON payload.
+         *
+         * Validation and normalization rules:
+         * - Requires `version` in `1..CURRENT_BACKUP_VERSION` and non-null `trips`, `reports`, and
+         *   `expenses` JSON arrays (rejecting arbitrary unrelated JSON objects).
+         * - Rejects trips with blank destinations, reports with blank titles, or expenses with
+         *   negative or non-finite amounts.
+         * - Clamps trip `endDate >= startDate` and expense `receiptOcrConfidence` to `0f..1f`.
+         * - Nullifies dangling `tripId` and `reportId` foreign keys that do not reference restored IDs.
+         * - Migrates legacy report status `"DRAFT"` to `"SAVED"` and strips placeholder `"John Doe"` submitters.
+         * - Sanitizes 3-letter ISO currency codes (defaulting invalid values to `"USD"`).
+         * - Filters restored receipt URIs through [isSafeReceiptUri] against `filesDir/receipts/`.
+         *
+         * @param jsonContent Plaintext backup JSON string.
+         * @param context Optional context used to resolve the canonical `filesDir/receipts/` boundary.
+         * @return Validated [ParsedBackup], or `null` if the payload fails structural or field validation.
+         * @throws org.json.JSONException if [jsonContent] is syntactically malformed JSON.
+         */
         internal fun parseAndValidateBackup(jsonContent: String, context: Context?): ParsedBackup? {
             if (jsonContent.isBlank()) return null
             val root = JSONObject(jsonContent)
@@ -396,6 +498,18 @@ class BackupManager(
             return ParsedBackup(tripsList, reportsList, expensesList)
         }
 
+        /**
+         * Validates that a restored receipt URI uses the `file://` scheme, contains no `..`
+         * traversal segments, and—when [allowedReceiptsDir] is provided—resolves canonically inside
+         * `filesDir/receipts/`.
+         *
+         * Prevents malicious backup files from referencing arbitrary internal app files (e.g.
+         * databases or shared preferences) as receipt attachments.
+         *
+         * @param uriString Candidate receipt URI string from the backup JSON.
+         * @param allowedReceiptsDir Canonical `filesDir/receipts/` directory, or `null` in context-free unit tests.
+         * @return `true` if [uriString] is safe to restore, or `false` otherwise.
+         */
         internal fun isSafeReceiptUri(uriString: String, allowedReceiptsDir: File?): Boolean {
             if (!uriString.startsWith("file://")) return false
             val rawPath = uriString.removePrefix("file://")
@@ -413,10 +527,22 @@ class BackupManager(
             }
         }
 
+        /**
+         * Normalizes [code] to a valid 3-letter uppercase ASCII currency code, falling back to `"USD"`.
+         *
+         * @param code Raw currency string from backup JSON.
+         * @return Validated 3-letter uppercase currency code, or `"USD"`.
+         */
         private fun sanitizeCurrency(code: String): String {
             return sanitizeCurrencyOrNull(code) ?: "USD"
         }
 
+        /**
+         * Normalizes [code] to a 3-letter uppercase ASCII currency code if valid.
+         *
+         * @param code Raw currency string from backup JSON.
+         * @return Uppercase 3-letter ASCII code, or `null` if invalid.
+         */
         private fun sanitizeCurrencyOrNull(code: String): String? {
             val cleaned = code.trim().uppercase()
             return if (cleaned.length == 3 && cleaned.all { it in 'A'..'Z' }) cleaned else null

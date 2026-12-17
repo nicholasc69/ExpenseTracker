@@ -40,6 +40,23 @@ import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.ReportCard
 
+/**
+ * Displays the list of expense reports with sorting controls, compact/detailed card layout toggling,
+ * and an adaptive two-pane layout on larger or foldable displays.
+ *
+ * In single-pane mode, tapping a report invokes [onNavigateToReportDetail]. In two-pane mode
+ * (`useTwoPaneListDetail`), the screen renders a [HingeAwareTwoPaneLayout] with an embedded
+ * [ReportDetailScreen] for the currently selected report (falling back to the first visible report).
+ *
+ * @param viewModel ViewModel providing report list state, sort mode, and compact layout toggling.
+ * @param onNavigateToReportDetail Invoked with the selected report ID to open its detail view.
+ * @param onNavigateToCreateReport Invoked when the user taps the create-report floating action button.
+ * @param selectedReportId Currently selected report ID for highlighting and two-pane detail display.
+ * @param onSelectReport Invoked when the selected report changes or is cleared in two-pane mode.
+ * @param onNavigateToAddExpenseToReport Invoked with a report ID from the embedded detail pane to add an expense.
+ * @param onNavigateToEditExpense Invoked with an expense ID from the embedded detail pane to edit an expense.
+ * @param onNavigateToSettings Optional callback to navigate to settings; hides the settings button when `null`.
+ */
 @Composable
 fun ReportListScreen(
     viewModel: ReportViewModel,
@@ -59,6 +76,7 @@ fun ReportListScreen(
             ?: uiState.filteredReports.firstOrNull()?.id
     }
 
+    /** Renders the primary report list scaffold, header actions, sort chips, and report cards. */
     @Composable
     fun ReportListPane() {
         Scaffold(

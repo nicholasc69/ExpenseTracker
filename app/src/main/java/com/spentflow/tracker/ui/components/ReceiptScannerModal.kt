@@ -108,6 +108,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Maximum number of raw OCR characters retained in saved instance state to stay within Android Bundle limits. */
 private const val MAX_SAVED_OCR_TEXT_CHARS = 8_192
 
 /**
@@ -163,6 +164,20 @@ internal val OcrScanResultSaver: Saver<OcrScanResult?, Any> = Saver(
     }
 )
 
+/**
+ * Full-screen smart receipt scanning modal supporting multi-photo capture (camera or gallery),
+ * on-device ML Kit OCR, and optional cloud-assisted extraction via a user-supplied Gemini API key.
+ *
+ * Manages local receipt image persistence via [ReceiptImageStorage] and automatically deletes
+ * uncommitted session photos when cleared or dismissed. Preserves scanned results across
+ * fold/unfold configuration changes via [OcrScanResultSaver] while keeping any entered Gemini
+ * API key strictly in volatile memory. Adapts layout across [FoldablePosture.Tabletop]
+ * ([TabletopSplitLayout]), unfolded/book displays ([HingeAwareTwoPaneLayout]), and compact screens.
+ *
+ * @param onDismiss Callback invoked after cleaning up uncommitted session files when the modal closes.
+ * @param onReceiptScanned Callback invoked with the confirmed [OcrScanResult] when the user chooses
+ *   to auto-fill or attach the scanned photo(s) to an expense.
+ */
 @Composable
 fun ReceiptScannerModal(
     onDismiss: () -> Unit,
@@ -945,6 +960,13 @@ fun ReceiptScannerModal(
     }
 }
 
+/**
+ * Side-by-side primary Camera and Gallery action buttons displayed when no receipt photos
+ * have been captured yet.
+ *
+ * @param onCamera Callback invoked to check camera permission and launch photo capture.
+ * @param onGallery Callback invoked to launch the multi-image gallery picker.
+ */
 @Composable
 private fun CapturePrimaryButtonsRow(
     onCamera: () -> Unit,
@@ -971,6 +993,13 @@ private fun CapturePrimaryButtonsRow(
     }
 }
 
+/**
+ * Semi-transparent loading overlay drawn over the receipt viewfinder while OCR extraction runs,
+ * featuring an infinitely oscillating emerald scan line and an engine-specific status label.
+ *
+ * @param photoCount Number of receipt photos currently being analyzed.
+ * @param usingGemini `true` if a Gemini API key is provided for cloud extraction, `false` for on-device OCR.
+ */
 @Composable
 private fun ScanningOverlay(
     photoCount: Int,

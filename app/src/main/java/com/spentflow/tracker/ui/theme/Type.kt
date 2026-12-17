@@ -6,6 +6,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * Material 3 typography scale for SpentFlow, customizing `displayLarge`, `headlineMedium`,
+ * `titleLarge`, `titleMedium`, `bodyLarge`, `bodyMedium`, and `labelMedium` with system default fonts.
+ */
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.Default,

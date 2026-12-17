@@ -31,9 +31,16 @@ import androidx.compose.ui.unit.dp
  * Side-by-side master-detail layout for unfolded foldable displays (e.g. Galaxy Z Fold 8 7.6" 4:3 inner screen).
  *
  * When the device is in [FoldablePosture.Book] and the physical vertical hinge falls inside
- * the central 30%..70% of this container, the pane split snaps directly to the physical hinge
+ * the central 28%..72% of this container, the pane split snaps directly to the physical hinge
  * coordinates in window space (accounting for any leading NavigationRail offset) so interactive
- * cards and buttons never straddle the fold crease.
+ * cards and buttons never straddle the fold crease. Otherwise, it falls back to a proportional
+ * split using [defaultListWeight] clamped to `0.32f..0.52f`.
+ *
+ * @param listPane Composable content rendered in the leading list/master pane.
+ * @param detailPane Composable content rendered in the trailing detail pane.
+ * @param modifier [Modifier] applied to the root two-pane [Row].
+ * @param posture Current [FoldablePosture] used to detect vertical book-mode hinges.
+ * @param defaultListWeight Fractional width weight for [listPane] when not snapping to a hinge crease.
  */
 @Composable
 fun HingeAwareTwoPaneLayout(
@@ -126,7 +133,13 @@ fun HingeAwareTwoPaneLayout(
  *
  * Places visual preview content ([topMediaPane]) above the physical horizontal hinge and
  * interactive controls ([bottomControlsPane]) on the flat bottom half of the display,
- * translating window-space hinge bounds into container-local coordinates.
+ * translating window-space hinge bounds into container-local coordinates. Falls back to an
+ * even 50/50 split when the measured crease lies outside the central 22%..78% of the container.
+ *
+ * @param topMediaPane Composable content shown in the upper half above the fold crease.
+ * @param bottomControlsPane Composable interactive controls shown in the lower half below the fold crease.
+ * @param modifier [Modifier] applied to the root [Column].
+ * @param posture Active [FoldablePosture.Tabletop] containing the horizontal hinge coordinates and height.
  */
 @Composable
 fun TabletopSplitLayout(
@@ -200,6 +213,10 @@ fun TabletopSplitLayout(
 /**
  * Constrains standalone form screens to a comfortable max width ([maxWidth]) centered within
  * expanded foldable viewports so text fields do not stretch edge-to-edge across ~975dp.
+ *
+ * @param modifier [Modifier] applied to the outer centering [Box].
+ * @param maxWidth Maximum width allowed for the inner form container (defaults to `840.dp`).
+ * @param content Composable form screen content to render inside the constrained container.
  */
 @Composable
 fun AdaptiveFormContainer(

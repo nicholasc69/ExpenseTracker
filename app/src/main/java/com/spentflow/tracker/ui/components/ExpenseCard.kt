@@ -36,6 +36,21 @@ import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 
+/**
+ * Summary card representing a single [Expense] in lists and dashboards.
+ *
+ * Displays a leading receipt/initial avatar, merchant name (with optional policy warning icon),
+ * [CategoryChip], short date, formatted original amount, optional approximate conversion into
+ * [homeCurrency], and reimbursable label. Highlights with a primary border and tonal tint when
+ * [isSelected] is `true` (e.g. in two-pane master-detail views).
+ *
+ * @param expense The [Expense] data to display.
+ * @param onClick Callback invoked when the card is tapped.
+ * @param modifier [Modifier] applied to the root [Card].
+ * @param homeCurrency Optional ISO 4217 home currency code; when non-null and different from
+ *   `expense.currency`, an approximate converted amount is rendered beneath the primary amount.
+ * @param isSelected Whether this expense is currently selected in a two-pane list-detail layout.
+ */
 @Composable
 fun ExpenseCard(
     expense: Expense,

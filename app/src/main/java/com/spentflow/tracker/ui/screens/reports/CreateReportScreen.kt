@@ -47,6 +47,18 @@ import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.screens.expenses.ExpenseViewModel
 
+/**
+ * Screen for creating a new expense report and optionally attaching unassigned expenses.
+ *
+ * Defaults the report currency to the user's configured home currency from [expenseViewModel]
+ * until the user selects a different currency. Disables repeated submissions while a creation
+ * request is in flight and displays a toast if creation fails.
+ *
+ * @param reportViewModel ViewModel used to persist the newly created report.
+ * @param expenseViewModel ViewModel supplying the home currency and unassigned expenses list.
+ * @param onNavigateBack Invoked when the user taps the top bar back navigation button.
+ * @param onReportCreated Invoked with the newly created report ID after creation succeeds.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateReportScreen(
@@ -75,6 +87,7 @@ fun CreateReportScreen(
     }
     val selectedIdSet = remember(selectedExpenseIds) { selectedExpenseIds.toSet() }
 
+    /** Toggles whether the expense with the given [id] is attached to the new report. */
     fun toggleExpense(id: Long) {
         selectedExpenseIds = if (id in selectedIdSet) {
             selectedExpenseIds - id

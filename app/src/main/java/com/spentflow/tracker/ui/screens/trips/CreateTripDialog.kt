@@ -34,6 +34,20 @@ import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CityAutocomplete
 
+/**
+ * Modal dialog for creating a new business trip with local city autocomplete, automatic currency
+ * detection, duration validation, and an optional fixed exchange rate override.
+ *
+ * Validates that destination is non-blank, duration is between 1 and 365 days, and any custom
+ * exchange rate is a finite positive number less than 1,000,000. On confirmation, computes the
+ * trip start timestamp as `System.currentTimeMillis()` and end timestamp from the entered duration.
+ *
+ * @param homeCurrency User's ISO 4217 home currency code, used as the default trip currency and
+ *   target currency label for optional custom exchange rates.
+ * @param onDismiss Invoked when the dialog is cancelled or dismissed.
+ * @param onCreateTrip Invoked with trimmed destination, trimmed purpose, start/end epoch
+ *   milliseconds, selected currency code, and optional custom exchange rate when confirmed.
+ */
 @Composable
 fun CreateTripDialog(
     homeCurrency: String,

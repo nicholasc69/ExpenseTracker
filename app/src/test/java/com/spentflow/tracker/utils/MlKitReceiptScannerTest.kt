@@ -9,8 +9,13 @@ import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
 
+/**
+ * Unit tests for [MlKitReceiptScanner] layout reconstruction, amount/currency/date extraction,
+ * merchant detection, and category/payment-method heuristics across international receipt formats.
+ */
 class MlKitReceiptScannerTest {
 
+    /** Verifies [MlKitReceiptScanner.reconstructVisualLines] pairs left-hand labels with separated right-hand price columns. */
     @Test
     fun reconstructVisualLines_pairsSeparatedLeftAndRightColumns() {
         // Simulates ML Kit returning left labels in block 1 and right prices in block 2
@@ -37,6 +42,7 @@ class MlKitReceiptScannerTest {
         assertEquals(ExpenseCategory.FOOD_DINING, parsed.category)
     }
 
+    /** Verifies parsing of South African receipts with space thousand separators, VAT lines, and tendered cash. */
     @Test
     fun parseReceiptText_southAfricanReceiptWithSpaceThousandsAndInclVat() {
         val lines = listOf(
@@ -65,6 +71,7 @@ class MlKitReceiptScannerTest {
         assertEquals(20, localDate.dayOfMonth)
     }
 
+    /** Verifies US receipt parsing selects the final total rather than subtotal or cash tendered and avoids false currency matches. */
     @Test
     fun parseReceiptText_usReceiptIgnoresSubtotalAndTenderedCash() {
         val lines = listOf(
@@ -89,6 +96,7 @@ class MlKitReceiptScannerTest {
         assertEquals(PaymentMethod.PERSONAL_CASH, parsed.paymentMethod)
     }
 
+    /** Verifies European receipts using dot thousand separators and comma decimal separators parse accurately. */
     @Test
     fun parseReceiptText_europeanDotThousandsAndCommaDecimals() {
         val lines = listOf(
@@ -107,6 +115,7 @@ class MlKitReceiptScannerTest {
         assertNotNull(parsed.extractedDateMillis)
     }
 
+    /** Verifies total extraction when the `"TOTAL"` label and monetary amount appear on consecutive lines. */
     @Test
     fun parseReceiptText_splitLineTotalAndAmount() {
         val lines = listOf(
@@ -124,6 +133,7 @@ class MlKitReceiptScannerTest {
         assertEquals(PaymentMethod.PERSONAL_CARD, parsed.paymentMethod)
     }
 
+    /** Verifies [MlKitReceiptScanner.detectCurrency] honors word boundaries and falls back to the provided default currency. */
     @Test
     fun detectCurrency_respectsWordBoundariesAndDefaultCurrency() {
         assertEquals("ZAR", MlKitReceiptScanner.detectCurrency("AVOCADO TOAST  45.00\nTOTAL  45.00", defaultCurrency = "ZAR"))
@@ -132,6 +142,7 @@ class MlKitReceiptScannerTest {
         assertEquals("ZAR", MlKitReceiptScanner.detectCurrency("NANDO'S\nTOTAL R149.90", defaultCurrency = "USD"))
     }
 
+    /** Verifies merchant extraction skips invoice headers, phone numbers, and store addresses while keeping shop names. */
     @Test
     fun extractMerchant_preservesHotelAndShopNamesWhileSkippingHeaders() {
         val lines = listOf(

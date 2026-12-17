@@ -9,8 +9,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Launcher icon variants. Each maps to an `<activity-alias>` declared in AndroidManifest.xml.
- * Exactly one alias should be enabled at a time.
+ * Launcher icon variants selectable by the user.
+ *
+ * Each variant maps to an `<activity-alias>` declared in `AndroidManifest.xml`;
+ * exactly one alias should remain enabled at a time via [AppIconManager].
+ *
+ * @property aliasSimpleName Simple class name suffix of the manifest `<activity-alias>` (prefixed with `com.spentflow.tracker.`).
+ * @property label Human-readable icon name displayed in settings.
+ * @property description Short visual description of the icon artwork.
+ * @property backgroundRes Adaptive icon background drawable resource ID.
+ * @property foregroundRes Adaptive icon foreground drawable resource ID.
+ * @property enabledInManifest Whether the alias is declared `android:enabled="true"` in `AndroidManifest.xml`.
  */
 enum class AppIconVariant(
     val aliasSimpleName: String,
@@ -21,6 +30,7 @@ enum class AppIconVariant(
     /** Whether the alias is `android:enabled="true"` in the manifest. */
     val enabledInManifest: Boolean
 ) {
+    /** Default launcher icon showing a receipt curling into an upward arrow. */
     FLOW_RECEIPT(
         aliasSimpleName = "LauncherFlowReceipt",
         label = "Flowing Receipt",
@@ -29,6 +39,7 @@ enum class AppIconVariant(
         foregroundRes = R.drawable.ic_launcher_flow_receipt_foreground,
         enabledInManifest = true
     ),
+    /** Travel-themed launcher icon showing a boarding pass with a paper plane. */
     BOARDING_PASS(
         aliasSimpleName = "LauncherBoardingPass",
         label = "Boarding Pass",
@@ -37,6 +48,7 @@ enum class AppIconVariant(
         foregroundRes = R.drawable.ic_launcher_boarding_pass_foreground,
         enabledInManifest = false
     ),
+    /** Minimalist launcher icon featuring a two-tone ribbon "S" monogram. */
     S_FLOW(
         aliasSimpleName = "LauncherSFlow",
         label = "S-Flow",
@@ -47,14 +59,32 @@ enum class AppIconVariant(
     )
 }
 
+/**
+ * Manages runtime switching and inspection of the app's launcher icon aliases
+ * through Android's [PackageManager].
+ */
 object AppIconManager {
 
     private const val ALIAS_PACKAGE = "com.spentflow.tracker"
 
+    /**
+     * Builds the [ComponentName] corresponding to [variant]'s manifest `<activity-alias>`.
+     *
+     * @param context Context providing the application package name.
+     * @param variant Launcher icon variant to resolve.
+     * @return The [ComponentName] targeting the alias component.
+     */
     private fun componentFor(context: Context, variant: AppIconVariant) =
         ComponentName(context.packageName, "$ALIAS_PACKAGE.${variant.aliasSimpleName}")
 
-    /** Returns the icon variant whose launcher alias is currently enabled. */
+    /**
+     * Queries [PackageManager] to determine which launcher icon variant is currently enabled.
+     *
+     * Falls back to [AppIconVariant.FLOW_RECEIPT] if component state inspection fails.
+     *
+     * @param context Context used to access the application's [PackageManager].
+     * @return The currently active [AppIconVariant].
+     */
     fun getCurrentIcon(context: Context): AppIconVariant {
         return runCatching {
             val pm = context.applicationContext.packageManager
@@ -65,13 +95,26 @@ object AppIconManager {
         }.getOrDefault(AppIconVariant.FLOW_RECEIPT)
     }
 
+    /**
+     * Coroutine-friendly variant of [getCurrentIcon] executed on [Dispatchers.IO].
+     *
+     * @param context Context used to access the application's [PackageManager].
+     * @return The currently active [AppIconVariant].
+     */
     suspend fun getCurrentIconAsync(context: Context): AppIconVariant = withContext(Dispatchers.IO) {
         getCurrentIcon(context)
     }
 
     /**
-     * Pure resolution logic (unit-testable): an alias counts as enabled if it was explicitly
-     * enabled at runtime, or left at DEFAULT and enabled in the manifest.
+     * Pure, unit-testable resolution logic that determines the active icon from component states.
+     *
+     * A variant counts as enabled if its runtime state is [PackageManager.COMPONENT_ENABLED_STATE_ENABLED],
+     * or if its state is [PackageManager.COMPONENT_ENABLED_STATE_DEFAULT] (or absent from [states])
+     * and [AppIconVariant.enabledInManifest] is `true`. Returns the first enabled variant in enum
+     * declaration order, or [AppIconVariant.FLOW_RECEIPT] if none are enabled.
+     *
+     * @param states Map of each [AppIconVariant] to its [PackageManager] enabled-state integer.
+     * @return The resolved active [AppIconVariant].
      */
     fun resolveCurrentIcon(states: Map<AppIconVariant, Int>): AppIconVariant {
         val enabled = AppIconVariant.entries.filter { variant ->
@@ -85,8 +128,15 @@ object AppIconManager {
     }
 
     /**
-     * Switches the launcher icon. The new alias is enabled *before* the others are disabled so
-     * there is never a moment with no launcher entry.
+     * Switches the active launcher icon to [target].
+     *
+     * The target `<activity-alias>` is enabled *before* all other aliases are disabled (all with
+     * [PackageManager.DONT_KILL_APP]) so there is never an intermediate state with no enabled
+     * launcher entry.
+     *
+     * @param context Context used to access the application's [PackageManager].
+     * @param target Desired [AppIconVariant] to activate.
+     * @return `true` if all component state updates succeeded, or `false` if an error occurred.
      */
     fun setIcon(context: Context, target: AppIconVariant): Boolean {
         return runCatching {
@@ -107,6 +157,13 @@ object AppIconManager {
         }.getOrDefault(false)
     }
 
+    /**
+     * Coroutine-friendly variant of [setIcon] executed on [Dispatchers.IO].
+     *
+     * @param context Context used to access the application's [PackageManager].
+     * @param target Desired [AppIconVariant] to activate.
+     * @return `true` if the icon switch succeeded, or `false` otherwise.
+     */
     suspend fun setIconAsync(context: Context, target: AppIconVariant): Boolean = withContext(Dispatchers.IO) {
         setIcon(context, target)
     }

@@ -21,6 +21,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.spentflow.tracker.data.model.Trip
 
+/**
+ * Material 3 exposed dropdown menu allowing the user to assign an expense to a business [Trip]
+ * or leave it unassigned as a general expense (`null`).
+ *
+ * @param trips Available [Trip] options listed in the dropdown menu.
+ * @param selectedTripId ID of the currently assigned trip, or `null` for a general expense.
+ * @param onTripSelected Callback invoked with the selected trip ID, or `null` when `"None (General Expense)"` is chosen.
+ * @param modifier [Modifier] applied to the root [ExposedDropdownMenuBox].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripSelector(

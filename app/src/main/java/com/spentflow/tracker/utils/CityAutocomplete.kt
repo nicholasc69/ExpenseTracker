@@ -1,14 +1,27 @@
 package com.spentflow.tracker.utils
 
+/**
+ * Represents a city suggestion returned by [CityAutocomplete], pairing a destination with its
+ * default local currency.
+ *
+ * @property cityName City name (e.g. `"London"`).
+ * @property countryName Country or territory name (e.g. `"United Kingdom"`).
+ * @property currencyCode Three-letter ISO 4217 currency code for the city (e.g. `"GBP"`).
+ */
 data class CitySuggestion(
     val cityName: String,
     val countryName: String,
     val currencyCode: String
 ) {
+    /** Formatted `"City, Country"` display string for dropdown items and trip destination fields. */
     val displayName: String
         get() = "$cityName, $countryName"
 }
 
+/**
+ * Offline autocomplete provider of popular international business travel destinations and their
+ * associated ISO 4217 currencies.
+ */
 object CityAutocomplete {
 
     private val POPULAR_CITIES = listOf(
@@ -62,6 +75,13 @@ object CityAutocomplete {
         CitySuggestion("Auckland", "New Zealand", "NZD")
     )
 
+    /**
+     * Searches the bundled list of popular cities using a case-insensitive substring match
+     * against both [CitySuggestion.cityName] and [CitySuggestion.countryName].
+     *
+     * @param query User-entered search text (leading and trailing whitespace is ignored).
+     * @return Up to 6 matching [CitySuggestion] entries, or an empty list if [query] is blank.
+     */
     fun searchLocalCities(query: String): List<CitySuggestion> {
         val q = query.trim().lowercase()
         if (q.isBlank()) return emptyList()

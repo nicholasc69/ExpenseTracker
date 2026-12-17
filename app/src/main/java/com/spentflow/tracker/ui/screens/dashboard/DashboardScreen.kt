@@ -54,6 +54,28 @@ import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.OcrScanResult
 
+/**
+ * Main overview screen displaying total spending metrics, quick actions (SmartScan receipt
+ * capture, manual expense entry, and new report creation), a category breakdown chart, active
+ * expense reports, and a recent expenses feed.
+ *
+ * Adapts between a two-column layout on wider displays (`gridColumns >= 2`) and a single-column
+ * scrolling layout on compact screens, and hosts the [ReceiptScannerModal] overlay when triggered.
+ *
+ * @param viewModel The [DashboardViewModel] supplying dashboard state via
+ * [DashboardViewModel.uiState].
+ * @param onNavigateToAddExpense Callback to open the add/edit expense flow, taking an optional
+ * existing expense ID and an optional prefilled report ID.
+ * @param onNavigateToExpenseList Callback to navigate to the full expenses list screen.
+ * @param onNavigateToReportList Callback to navigate to the full expense reports list screen.
+ * @param onNavigateToReportDetail Callback invoked with a report ID when an active report card is
+ * tapped.
+ * @param onNavigateToCreateReport Callback to open the new expense report creation flow.
+ * @param onReceiptScannedAutoFill Callback invoked with the [OcrScanResult] after a receipt scan
+ * completes.
+ * @param onNavigateToSettings Optional callback invoked when the settings icon is tapped; when
+ * `null`, the settings button is omitted.
+ */
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
@@ -372,6 +394,13 @@ fun DashboardScreen(
     }
 }
 
+/**
+ * Displays a dashboard section title paired with a clickable `"View all"` action and trailing
+ * chevron icon.
+ *
+ * @param title Heading text for the section.
+ * @param onViewAll Callback invoked when the user taps `"View all"`.
+ */
 @Composable
 private fun SectionHeaderRow(
     title: String,
@@ -405,6 +434,17 @@ private fun SectionHeaderRow(
     }
 }
 
+/**
+ * Styled summary card displaying a metric title, prominent formatted monetary value, and
+ * descriptive subtitle.
+ *
+ * @param title Short label describing the metric.
+ * @param amount Pre-formatted monetary amount string.
+ * @param subtitle Secondary caption providing context for the metric.
+ * @param color Background container color for the card.
+ * @param contentColor Foreground text color applied inside the card.
+ * @param modifier Optional [Modifier] applied to the card.
+ */
 @Composable
 private fun SummaryStatCard(
     title: String,
@@ -444,6 +484,17 @@ private fun SummaryStatCard(
     }
 }
 
+/**
+ * Compact clickable action card displaying a leading icon and single-line label for dashboard
+ * quick actions.
+ *
+ * @param icon Vector icon rendered before the label.
+ * @param label Short action label, also used as the icon's content description.
+ * @param bgColor Background container color of the button card.
+ * @param contentColor Tint and text color applied to the icon and label.
+ * @param onClick Callback invoked when the button is tapped.
+ * @param modifier Optional [Modifier] applied to the card.
+ */
 @Composable
 private fun QuickActionButton(
     icon: ImageVector,

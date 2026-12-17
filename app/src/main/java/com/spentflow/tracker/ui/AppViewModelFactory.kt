@@ -10,10 +10,26 @@ import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.settings.SettingsViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
 
+/**
+ * [ViewModelProvider.Factory] implementation that instantiates SpentFlow [ViewModel]s
+ * using shared repositories and managers owned by [ExpenseTrackerApp].
+ *
+ * @property app Application instance supplying repository and backup dependencies.
+ */
 class AppViewModelFactory(
     private val app: ExpenseTrackerApp
 ) : ViewModelProvider.Factory {
 
+    /**
+     * Creates a new instance of the requested [ViewModel] class wired with its dependencies.
+     *
+     * Supports [DashboardViewModel], [ExpenseViewModel], [ReportViewModel], [TripViewModel],
+     * [AnalyticsViewModel], and [SettingsViewModel].
+     *
+     * @param modelClass The [Class] of the [ViewModel] to instantiate.
+     * @return A newly created instance of [T].
+     * @throws IllegalArgumentException If [modelClass] is not recognized by this factory.
+     */
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {

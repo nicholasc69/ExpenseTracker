@@ -12,10 +12,32 @@ import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.util.Locale
 
+/**
+ * Generates and writes CSV expense report exports with spreadsheet formula-injection protection.
+ *
+ * Exported files are written as UTF-8 into `cacheDir/exports/` and cleaned up automatically when
+ * stale via [ReceiptImageStorage.cleanupStaleExports].
+ */
 object CsvExporter {
 
     private const val TAG = "CsvExporter"
 
+    /**
+     * Builds the full CSV text for [report] and its associated [expenses].
+     *
+     * The document contains three sections:
+     * 1. Report metadata header (`Report Title`, `Report Status`, `Submitter`, `Report Date`).
+     * 2. Itemized expense table with original amounts and amounts converted to [Report.currency]
+     *    via [CurrencyUtils.convertCurrency] and rounded via [CurrencyUtils.roundMoney].
+     * 3. Summary footer rows (`TOTAL SPENT` and `REIMBURSABLE TOTAL`).
+     *
+     * All text fields are sanitized through [escapeCsv] to prevent row forging and spreadsheet
+     * formula injection.
+     *
+     * @param report Expense report providing metadata, target currency, and precomputed totals.
+     * @param expenses Ordered list of expenses to include as CSV rows.
+     * @return Complete CSV payload string using `\n` line endings.
+     */
     fun generateCsvContent(report: Report, expenses: List<Expense>): String {
         val sb = StringBuilder()
         val safeReportCurrency = escapeCsv(report.currency)
@@ -59,6 +81,17 @@ object CsvExporter {
         return sb.toString()
     }
 
+    /**
+     * Exports [report] and [expenses] to a UTF-8 CSV file inside `cacheDir/exports/` on [Dispatchers.IO].
+     *
+     * Cleans up expired export files prior to writing so temporary exports do not accumulate
+     * indefinitely in the app cache.
+     *
+     * @param context Context used to resolve `cacheDir` and purge stale exports.
+     * @param report Report to export.
+     * @param expenses Expenses attached to [report].
+     * @return The created CSV [File] (`Expense_Report_<id>_<timestamp>.csv`), or `null` if writing fails.
+     */
     suspend fun exportReportCsv(context: Context, report: Report, expenses: List<Expense>): File? =
         withContext(Dispatchers.IO) {
             try {
@@ -83,6 +116,19 @@ object CsvExporter {
             }
         }
 
+    /**
+     * Escapes and sanitizes a single CSV cell value to be safely embedded inside double quotes.
+     *
+     * Protections applied in order:
+     * 1. Collapses `\r\n`, `\r`, and `\n` into spaces so untrusted text stays single-line and cannot forge CSV rows.
+     * 2. Prefixes a leading single quote (`'`) whenever the first non-space/non-tab character is a
+     *    spreadsheet formula trigger (`=`, `+`, `-`, `@`) or when the cell starts with a tab or
+     *    ASCII control character (`< 0x20`), neutralizing CSV/DDE formula injection in Excel and Sheets.
+     * 3. Doubles embedded double-quote characters (`"` -> `""`) per RFC 4180.
+     *
+     * @param value Raw cell text.
+     * @return Sanitized text ready to be wrapped in enclosing double quotes.
+     */
     internal fun escapeCsv(value: String): String {
         // Normalize embedded line breaks so cells stay single-line and cannot forge new rows
         val normalized = value.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')

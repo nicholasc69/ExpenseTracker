@@ -33,6 +33,14 @@ import kotlin.math.sqrt
  * that require explicit URI permission grants to write into a [FileProvider] target.
  */
 class SafeTakePictureContract : ActivityResultContracts.TakePicture() {
+    /**
+     * Builds the camera capture [Intent] with explicit read/write URI permissions and [ClipData],
+     * additionally granting URI permissions directly to every resolved default camera activity.
+     *
+     * @param context Context used to query camera handlers and grant URI permissions.
+     * @param input Target [FileProvider] URI where the camera app should write the photo.
+     * @return Configured camera capture [Intent].
+     */
     override fun createIntent(context: Context, input: Uri): Intent {
         val intent = super.createIntent(context, input).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -56,12 +64,22 @@ class SafeTakePictureContract : ActivityResultContracts.TakePicture() {
     }
 }
 
+/**
+ * Utilities for camera permission checking, temporary [FileProvider] capture URI management,
+ * OOM-safe receipt bitmap decoding with EXIF orientation normalization, and OCR contrast enhancement.
+ */
 object CameraCaptureHelper {
 
     private const val TAG = "CameraCaptureHelper"
     private const val MAX_OCR_EDGE = 3200
     private const val MAX_OCR_PIXELS = 8_000_000L // ~8 MP budget keeps tall thermal receipts sharp without OOM
 
+    /**
+     * Checks whether the app currently holds [Manifest.permission.CAMERA].
+     *
+     * @param context Context used to check permission state.
+     * @return `true` if camera permission is granted, `false` otherwise.
+     */
     fun hasCameraPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
             context,
@@ -69,6 +87,13 @@ object CameraCaptureHelper {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * Creates a unique temporary JPEG file inside `cacheDir/camera_captures/` on [Dispatchers.IO]
+     * and returns its [FileProvider] `content://` URI (`${packageName}.fileprovider`).
+     *
+     * @param context Context used to resolve `cacheDir` and construct the [FileProvider] URI.
+     * @return Content [Uri] ready to pass to [SafeTakePictureContract], or `null` if creation fails.
+     */
     suspend fun createTempReceiptUri(context: Context): Uri? = withContext(Dispatchers.IO) {
         try {
             val capturesDir = File(context.cacheDir, "camera_captures").apply { mkdirs() }
@@ -87,8 +112,16 @@ object CameraCaptureHelper {
     }
 
     /**
-     * Checks whether [uri] points to readable, non-empty image data (> 0 bytes).
+     * Checks whether [uri] points to readable, non-empty image data (`> 0` bytes) on [Dispatchers.IO].
+     *
      * Prevents attaching or scanning 0-byte files left behind by cancelled or failed camera captures.
+     * Uses a direct file length check for `file://` URIs, an `AssetFileDescriptor` length check for
+     * `content://` URIs, and falls back to reading a single byte from the stream if the descriptor
+     * reports an unknown length.
+     *
+     * @param context Context used to query `ContentResolver`.
+     * @param uri Image URI to verify.
+     * @return `true` if at least one byte of content is available, `false` otherwise.
      */
     suspend fun hasNonEmptyContent(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -114,7 +147,14 @@ object CameraCaptureHelper {
     }
 
     /**
-     * Deletes a temporary file inside `cacheDir/camera_captures` if capture failed or was cancelled.
+     * Deletes a 0-byte temporary capture file inside `cacheDir/camera_captures/` on [Dispatchers.IO]
+     * if camera capture failed or was cancelled.
+     *
+     * Validates via canonical path comparison that the resolved candidate is a direct child of
+     * `cacheDir/camera_captures/` and is empty before deleting.
+     *
+     * @param context Context used to resolve `cacheDir`.
+     * @param uri Temporary capture [Uri] previously created by [createTempReceiptUri].
      */
     suspend fun deleteTempCaptureIfEmpty(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         runCatching {
@@ -128,9 +168,15 @@ object CameraCaptureHelper {
     }
 
     /**
-     * Safely decodes a possibly high-resolution or tall camera image (e.g. 50MP/200MP photos)
+     * Safely decodes a possibly high-resolution or tall camera image (e.g. 50 MP/200 MP photos)
      * using subsampling and EXIF orientation normalization to avoid [OutOfMemoryError]
      * and rotated portrait receipts.
+     *
+     * @param context Context used to read [uri].
+     * @param uri Source image URI (`content://` or `file://`).
+     * @param maxDimension Maximum width/height in pixels (clamped to `64..4096`); total pixel count
+     *   is also bounded to `safeMax * safeMax`.
+     * @return Upright decoded [Bitmap], or `null` if decoding fails or runs out of memory.
      */
     fun decodeSampledBitmap(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
         val safeMax = maxDimension.coerceIn(64, 4096)
@@ -144,8 +190,12 @@ object CameraCaptureHelper {
 
     /**
      * Decodes a receipt image optimized for OCR: preserves sharp characters on long/narrow
-     * thermal receipts (up to [MAX_OCR_EDGE] on the long edge) while bounding total memory
-     * to [MAX_OCR_PIXELS] (~8 MP) so 50MP/200MP photos never OOM.
+     * thermal receipts (up to [MAX_OCR_EDGE] = `3200` px on the long edge) while bounding total memory
+     * to [MAX_OCR_PIXELS] (~8 MP) so 50 MP/200 MP photos never cause [OutOfMemoryError].
+     *
+     * @param context Context used to read [uri].
+     * @param uri Source receipt image URI (`content://` or `file://`).
+     * @return Upright OCR-ready [Bitmap], or `null` if decoding fails.
      */
     fun decodeBitmapForOcr(context: Context, uri: Uri): Bitmap? {
         return decodeInternal(
@@ -157,8 +207,13 @@ object CameraCaptureHelper {
     }
 
     /**
-     * Produces a grayscale, contrast-boosted copy of [source] to help ML Kit read faded
-     * thermal paper receipts when the initial pass yields little or no text.
+     * Produces a grayscale, contrast-boosted (`1.55x`) `ARGB_8888` copy of [source] to help
+     * ML Kit read faded thermal paper receipts when the initial pass yields little or no text.
+     *
+     * The caller owns the returned [Bitmap] and is responsible for recycling it.
+     *
+     * @param source Source receipt bitmap.
+     * @return Newly allocated contrast-enhanced grayscale [Bitmap], or `null` on OOM or failure.
      */
     fun enhanceReceiptContrast(source: Bitmap): Bitmap? {
         return try {
@@ -191,6 +246,17 @@ object CameraCaptureHelper {
         }
     }
 
+    /**
+     * Decodes [uri] within both [maxEdge] and [maxPixels] bounds, preferring [ImageDecoder] on
+     * Android 9 (API 28)+ for single-pass HEIF/HDR/EXIF support and falling back to
+     * [decodeWithBitmapFactory].
+     *
+     * @param context Context used to access `ContentResolver`.
+     * @param uri Source image URI.
+     * @param maxEdge Maximum length in pixels of the longer image dimension.
+     * @param maxPixels Maximum total pixel area (`width * height`).
+     * @return Decoded upright [Bitmap], or `null` if both decoders fail.
+     */
     private fun decodeInternal(
         context: Context,
         uri: Uri,
@@ -205,6 +271,17 @@ object CameraCaptureHelper {
         return decodeWithBitmapFactory(context, uri, maxEdge, maxPixels)
     }
 
+    /**
+     * Decodes [uri] using API 28+ [ImageDecoder] with [ImageDecoder.ALLOCATOR_SOFTWARE] (required
+     * for canvas/ML Kit pixel access) and proportional target-size scaling constrained by both
+     * [maxEdge] and [maxPixels].
+     *
+     * @param context Context providing `ContentResolver`.
+     * @param uri Source image URI.
+     * @param maxEdge Maximum allowed dimension on either axis.
+     * @param maxPixels Maximum allowed total pixel count.
+     * @return Software-backed upright [Bitmap], or `null` on API < 28 or decode failure.
+     */
     private fun decodeWithImageDecoder(
         context: Context,
         uri: Uri,
@@ -254,6 +331,20 @@ object CameraCaptureHelper {
         }
     }
 
+    /**
+     * Fallback multi-pass [BitmapFactory] decoder used on pre-API 28 devices or when [ImageDecoder]
+     * fails.
+     *
+     * Reads image bounds first, chooses the largest power-of-2 `inSampleSize` preserving target
+     * quality, performs an exact downscale if still over [maxEdge] or [maxPixels] (recycling the
+     * intermediate bitmap), and normalizes orientation via [applyExifOrientation].
+     *
+     * @param context Context used to open input streams.
+     * @param uri Source image URI.
+     * @param maxEdge Maximum allowed dimension on either axis.
+     * @param maxPixels Maximum allowed total pixel count.
+     * @return Upright [Bitmap], or `null` on failure or [OutOfMemoryError].
+     */
     private fun decodeWithBitmapFactory(
         context: Context,
         uri: Uri,
@@ -333,6 +424,14 @@ object CameraCaptureHelper {
         }
     }
 
+    /**
+     * Opens an [java.io.InputStream] for [uri], handling both local `file://` (or bare absolute
+     * path) URIs via [File.inputStream] and `content://` URIs via `ContentResolver`.
+     *
+     * @param context Context providing `ContentResolver`.
+     * @param uri Target image URI.
+     * @return Open input stream, or `null` if the file does not exist or cannot be opened.
+     */
     internal fun openInputStreamSafe(context: Context, uri: Uri) =
         if ((uri.scheme == "file" || (uri.scheme == null && uri.path?.startsWith("/") == true)) && !uri.path.isNullOrBlank()) {
             File(uri.path!!).takeIf { it.isFile }?.inputStream()
@@ -340,6 +439,18 @@ object CameraCaptureHelper {
             context.contentResolver.openInputStream(uri)
         }
 
+    /**
+     * Reads the EXIF orientation tag from [uri] via [ExifInterface] and returns a transformed
+     * upright [Bitmap] for rotated, flipped, transposed, or transversed images.
+     *
+     * Recycles [bitmap] if a new transformed bitmap is created; returns [bitmap] unchanged if
+     * orientation is normal, unreadable, or transformation triggers an [OutOfMemoryError].
+     *
+     * @param context Context used to reopen [uri] for EXIF header reading.
+     * @param uri Source image URI containing EXIF metadata.
+     * @param bitmap Decoded bitmap to orient.
+     * @return Oriented [Bitmap].
+     */
     private fun applyExifOrientation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
         val orientation = try {
             openInputStreamSafe(context, uri)?.use { stream ->

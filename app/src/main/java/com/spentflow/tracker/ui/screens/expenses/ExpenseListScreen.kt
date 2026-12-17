@@ -53,6 +53,31 @@ import com.spentflow.tracker.ui.screens.trips.TripViewModel
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.OcrScanResult
 
+/**
+ * Displays the searchable, category-filterable list of recorded expenses along with floating
+ * action buttons for SmartScan receipt capture and manual expense creation.
+ *
+ * On wide or foldable displays where [LocalAdaptiveLayoutInfo] enables two-pane list-detail mode
+ * (`useTwoPaneListDetail`), renders a [HingeAwareTwoPaneLayout] pairing the expense list with an
+ * embedded [AddEditExpenseScreen] detail pane; on compact displays, renders only the list pane.
+ *
+ * @param viewModel The [ExpenseViewModel] providing expense list state and search/category filter
+ * actions.
+ * @param onNavigateToAddExpense Callback to open the add/edit expense screen, receiving an
+ * optional expense ID and an optional prefilled report ID.
+ * @param onReceiptScannedAutoFill Callback invoked with an [OcrScanResult] when a receipt scan
+ * completes from the modal.
+ * @param selectedExpenseId ID of the currently selected expense in two-pane mode, or `null` when
+ * creating a new expense.
+ * @param onSelectExpense Callback invoked when the active expense selection changes or is cleared
+ * (`null`).
+ * @param tripViewModel Optional [TripViewModel] forwarded to the embedded [AddEditExpenseScreen]
+ * for business trip selection.
+ * @param reportViewModel Optional [ReportViewModel] forwarded to the embedded
+ * [AddEditExpenseScreen] for report assignment.
+ * @param onNavigateToSettings Optional callback invoked when the settings icon is tapped; when
+ * `null`, the settings button is omitted.
+ */
 @Composable
 fun ExpenseListScreen(
     viewModel: ExpenseViewModel,

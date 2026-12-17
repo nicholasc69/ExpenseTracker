@@ -14,12 +14,26 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 
+/**
+ * Repository managing [Trip] lifecycle operations and assembling trips with their linked [Expense] items.
+ *
+ * @param database Shared [AppDatabase] instance used for transactional reads and deletes.
+ * @param tripDao Room DAO for the `trips` table.
+ * @param expenseDao Room DAO for querying and detaching trip-linked expenses.
+ * @param reportDao Room DAO for detaching trip-linked reports upon trip deletion.
+ */
 class TripRepository(
     private val database: AppDatabase,
     private val tripDao: TripDao,
     private val expenseDao: ExpenseDao,
     private val reportDao: ReportDao
 ) {
+    /**
+     * Reactive stream of all [Trip] records, each populated with its assigned [Expense] list,
+     * ordered by [Trip.startDate] descending.
+     *
+     * Combines trip and expense tables on [Dispatchers.Default] and emits only on changes.
+     */
     val allTrips: Flow<List<Trip>> = tripDao.getAllTrips()
         .combine(expenseDao.getAllExpenses()) { trips, expenses ->
             val expensesByTripId = expenses
@@ -35,6 +49,12 @@ class TripRepository(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
+    /**
+     * Atomically loads a single [Trip] together with its linked expenses inside a transaction.
+     *
+     * @param id Unique identifier of the trip.
+     * @return The hydrated [Trip], or `null` if no trip exists with [id].
+     */
     suspend fun getTripById(id: Long): Trip? {
         return database.withTransaction {
             val entity = tripDao.getTripById(id) ?: return@withTransaction null
@@ -43,6 +63,12 @@ class TripRepository(
         }
     }
 
+    /**
+     * Observes a single [Trip] and its assigned expenses as a reactive stream.
+     *
+     * @param id Unique identifier of the trip to observe.
+     * @return A deduplicated [Flow] emitting the hydrated [Trip], or `null` when absent/deleted.
+     */
     fun getTripByIdFlow(id: Long): Flow<Trip?> {
         return tripDao.getTripByIdFlow(id)
             .combine(expenseDao.getExpensesForTrip(id)) { entity, expenses ->
@@ -52,6 +78,23 @@ class TripRepository(
             .flowOn(Dispatchers.Default)
     }
 
+    /**
+     * Validates and creates a new [Trip] record.
+     *
+     * Clears [customExchangeRateHomeCurrency] to `null` when [customExchangeRate] is `null`.
+     *
+     * @param destination Non-blank destination name or city.
+     * @param purpose Optional trip purpose or description (trimmed before persistence).
+     * @param startDate Trip start timestamp as epoch milliseconds.
+     * @param endDate Trip end timestamp as epoch milliseconds (must be `>= startDate`).
+     * @param currency Primary ISO 4217 currency code for the trip (defaults to `"USD"`).
+     * @param status Initial [TripStatus] (defaults to [TripStatus.ACTIVE]).
+     * @param customExchangeRate Optional finite positive exchange rate (`1 trip currency = X home currency`).
+     * @param customExchangeRateHomeCurrency Optional ISO 4217 home currency code for [customExchangeRate].
+     * @return The newly inserted trip's primary key ID.
+     * @throws IllegalArgumentException If [destination] is blank, [endDate] precedes [startDate],
+     *   or [customExchangeRate] is non-null and not a finite positive number.
+     */
     suspend fun createTrip(
         destination: String,
         purpose: String,
@@ -83,6 +126,13 @@ class TripRepository(
         )
     }
 
+    /**
+     * Validates and updates an existing [Trip] record.
+     *
+     * @param trip Updated [Trip] domain model.
+     * @throws IllegalArgumentException If [Trip.destination] is blank, [Trip.endDate] precedes
+     *   [Trip.startDate], or [Trip.customExchangeRate] is non-null and not a finite positive number.
+     */
     suspend fun updateTrip(trip: Trip) {
         require(trip.destination.isNotBlank()) { "Destination cannot be blank" }
         require(trip.endDate >= trip.startDate) { "End date cannot be before start date" }
@@ -92,6 +142,12 @@ class TripRepository(
         tripDao.updateTrip(trip.toEntity())
     }
 
+    /**
+     * Deletes a trip by its ID inside a transaction after explicitly detaching all linked
+     * expenses and reports.
+     *
+     * @param tripId Unique identifier of the trip to delete.
+     */
     suspend fun deleteTrip(tripId: Long) {
         database.withTransaction {
             expenseDao.unassignExpensesFromTrip(tripId)
@@ -100,6 +156,9 @@ class TripRepository(
         }
     }
 
+    /**
+     * Permanently deletes all rows from the `trips` table.
+     */
     suspend fun clearAllData() {
         tripDao.deleteAll()
     }

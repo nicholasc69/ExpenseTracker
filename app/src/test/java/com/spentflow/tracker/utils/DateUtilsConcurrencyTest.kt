@@ -6,8 +6,12 @@ import org.junit.Test
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
+/**
+ * Concurrency tests verifying thread safety of [DateUtils] formatting helpers under parallel access.
+ */
 class DateUtilsConcurrencyTest {
 
+    /** Verifies concurrent formatting calls across multiple threads produce deterministic results. */
     @Test
     fun testConcurrentDateFormattingIsThreadSafe() {
         val timestamp = 1_763_616_000_000L

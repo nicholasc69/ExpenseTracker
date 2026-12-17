@@ -18,6 +18,13 @@ import com.spentflow.tracker.ui.screens.settings.SettingsViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
 import com.spentflow.tracker.ui.theme.ExpenseTrackerTheme
 
+/**
+ * Single-activity host for the SpentFlow Jetpack Compose UI.
+ *
+ * Configures edge-to-edge window rendering, computes adaptive window-size layout metadata,
+ * provisions screen-scoped [androidx.lifecycle.ViewModel] instances via [AppViewModelFactory],
+ * and mounts the root [AppNavigation] graph inside [ExpenseTrackerTheme].
+ */
 class MainActivity : ComponentActivity() {
 
     private val viewModelFactory by lazy {
@@ -31,6 +38,11 @@ class MainActivity : ComponentActivity() {
     private val analyticsViewModel: AnalyticsViewModel by viewModels { viewModelFactory }
     private val settingsViewModel: SettingsViewModel by viewModels { viewModelFactory }
 
+    /**
+     * Configures edge-to-edge system bars and attaches the Compose content tree.
+     *
+     * @param savedInstanceState Previously saved instance state bundle, or `null` on fresh launch.
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

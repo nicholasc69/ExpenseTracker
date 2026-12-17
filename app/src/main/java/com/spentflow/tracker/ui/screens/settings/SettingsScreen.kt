@@ -90,6 +90,18 @@ import com.spentflow.tracker.utils.DateUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * Settings and policy screen for configuring application preferences, PDF report layout defaults,
+ * live exchange rate synchronization, launcher icon variants, encrypted database backups, and
+ * full data erasure.
+ *
+ * Adapts between a single scrolling column and a two-column split layout when
+ * `adaptiveInfo.gridColumns >= 2`. Backup encryption and decryption passphrases are kept strictly
+ * in volatile [remember] state so sensitive inputs are never persisted into saved instance state.
+ *
+ * @param viewModel ViewModel managing settings state, backup workflows, and one-shot toast messages.
+ * @param onNavigateBack Optional back navigation callback; displays a back arrow when non-`null`.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -311,6 +323,7 @@ fun SettingsScreen(
         )
     }
 
+    /** Renders the top settings title bar with an optional back button. */
     @Composable
     fun SettingsHeader() {
         Row(
@@ -340,6 +353,7 @@ fun SettingsScreen(
         }
     }
 
+    /** Renders the card for selecting the user's default home currency. */
     @Composable
     fun HomeCurrencyCard() {
         Card(
@@ -378,6 +392,7 @@ fun SettingsScreen(
         }
     }
 
+    /** Renders the live exchange rate status and manual API sync trigger card. */
     @Composable
     fun ExchangeRatesCard() {
         Card(
@@ -423,6 +438,7 @@ fun SettingsScreen(
         }
     }
 
+    /** Renders the selectable launcher icon variant preview grid card. */
     @Composable
     fun AppLauncherIconCard() {
         Card(
@@ -547,6 +563,10 @@ fun SettingsScreen(
         }
     }
 
+    /**
+     * Renders the PDF and report layout preferences card, including debounced submitter/company
+     * text fields, paper size, orientation, grouping, receipt appendix, color theme, and signature toggle.
+     */
     @Composable
     fun ReportLayoutCard() {
         var submitterNameInput by rememberSaveable(reportLayout.submitterName) {
@@ -732,6 +752,7 @@ fun SettingsScreen(
         }
     }
 
+    /** Renders export and restore controls for standard JSON or AES-256-GCM encrypted backups. */
     @Composable
     fun BackupCard() {
         Card(
@@ -798,6 +819,7 @@ fun SettingsScreen(
         }
     }
 
+    /** Renders the destructive database wipe action card that triggers a confirmation dialog. */
     @Composable
     fun DatabaseManagementCard() {
         Card(
@@ -826,6 +848,7 @@ fun SettingsScreen(
         }
     }
 
+    /** Renders application version, Android OS level, and technology stack metadata. */
     @Composable
     fun AboutCard() {
         Card(

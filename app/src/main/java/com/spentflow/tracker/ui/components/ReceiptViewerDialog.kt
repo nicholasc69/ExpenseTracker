@@ -61,6 +61,13 @@ import com.spentflow.tracker.ui.adaptive.TabletopSplitLayout
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import kotlinx.coroutines.launch
 
+/**
+ * Convenience overload of [ReceiptViewerDialog] for viewing a single receipt photo full-screen.
+ *
+ * @param receiptUri URI string of the receipt image to display.
+ * @param merchantName Title displayed in the top bar (defaults to `"Receipt Image"`).
+ * @param onDismiss Callback invoked when the dialog is closed or dismissed.
+ */
 @Composable
 fun ReceiptViewerDialog(
     receiptUri: String,
@@ -75,6 +82,19 @@ fun ReceiptViewerDialog(
     )
 }
 
+/**
+ * Full-screen swipeable receipt photo viewer dialog supporting multi-photo galleries,
+ * double-tap zoom (2.5x), pinch-to-zoom/pan (1x–4x), and a bottom thumbnail selector strip.
+ *
+ * In [FoldablePosture.Tabletop] mode, splits the UI via [TabletopSplitLayout] so the zoomable
+ * receipt sits above the horizontal hinge while header, page navigation buttons, and thumbnails
+ * sit comfortably on the lower half. Returns immediately without rendering if [receiptUris] is empty.
+ *
+ * @param receiptUris Ordered list of receipt image URI strings to browse.
+ * @param initialIndex Zero-based index of the photo to display initially (clamped to valid bounds).
+ * @param merchantName Title displayed in the viewer header (defaults to `"Receipt Image"`).
+ * @param onDismiss Callback invoked when the dialog is closed or dismissed.
+ */
 @Composable
 fun ReceiptViewerDialog(
     receiptUris: List<String>,

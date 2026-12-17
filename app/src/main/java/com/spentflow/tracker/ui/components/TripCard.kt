@@ -41,6 +41,20 @@ import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 
+/**
+ * Summary card representing a business [Trip] in trip lists and dashboards.
+ *
+ * Displays the trip destination, optional purpose, a color-coded [TripStatus] pill
+ * (`UPCOMING`, `ACTIVE`, or `COMPLETED`), formatted start–end date range, receipt count,
+ * and total spend converted into [homeCurrency]. Highlights with a primary border and tonal
+ * container tint when [isSelected] is `true`.
+ *
+ * @param trip The [Trip] model to render.
+ * @param onClick Callback invoked when the card is tapped.
+ * @param modifier [Modifier] applied to the root [Card].
+ * @param homeCurrency ISO 4217 currency code used to display total converted trip spend (defaults to `"USD"`).
+ * @param isSelected Whether this trip is currently selected in a two-pane list-detail layout.
+ */
 @Composable
 fun TripCard(
     trip: Trip,

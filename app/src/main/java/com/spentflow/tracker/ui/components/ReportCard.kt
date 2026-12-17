@@ -24,6 +24,20 @@ import com.spentflow.tracker.data.model.Report
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 
+/**
+ * Summary card representing an expense [Report], supporting both full and compact presentations.
+ *
+ * In full mode (`isCompact = false`), displays the report title, [StatusBadge], optional description,
+ * expense/receipt counts, formatted total amount, and creation date (plus submitter when customized).
+ * In compact mode (`isCompact = true`), renders a single condensed row suitable for dashboard previews.
+ * Highlights with a primary border and tonal surface tint when [isSelected] is `true`.
+ *
+ * @param report The [Report] model to display.
+ * @param onClick Callback invoked when the card is tapped.
+ * @param modifier [Modifier] applied to the root [Card].
+ * @param isCompact Whether to render the condensed single-row variant instead of the detailed card.
+ * @param isSelected Whether this report is currently selected in a two-pane list-detail layout.
+ */
 @Composable
 fun ReportCard(
     report: Report,

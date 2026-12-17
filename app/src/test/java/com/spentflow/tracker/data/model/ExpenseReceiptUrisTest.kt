@@ -6,8 +6,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Unit tests verifying receipt URI serialization, deserialization, and backward compatibility
+ * between [Expense] domain models and [ExpenseEntity] persistence records.
+ */
 class ExpenseReceiptUrisTest {
 
+    /**
+     * Verifies that multiple receipt URIs round-trip cleanly through [Expense.toEntity] and
+     * [Expense.fromEntity] while keeping [Expense.receiptUri] aligned with the primary image.
+     */
     @Test
     fun testMultipleReceiptUrisRoundTripThroughEntity() {
         val frontAndBack = listOf(
@@ -32,6 +40,7 @@ class ExpenseReceiptUrisTest {
         assertEquals(frontAndBack.first(), restored.receiptUri)
     }
 
+    /** Verifies receipt URIs containing brackets, quotes, commas, and backslashes round-trip safely. */
     @Test
     fun testSpecialCharactersInReceiptUrisRoundTrip() {
         val trickyUris = listOf(
@@ -46,6 +55,7 @@ class ExpenseReceiptUrisTest {
         assertEquals(singleBracketed, Expense.deserializeReceiptUris(Expense.serializeReceiptUris(singleBracketed)))
     }
 
+    /** Verifies legacy plain-string single receipt URIs deserialize cleanly into a one-element list. */
     @Test
     fun testLegacySingleReceiptUriDeserialization() {
         val legacyUri = "file:///data/user/0/com.spentflow.tracker/files/receipts/receipt_12345.jpg"
@@ -62,6 +72,7 @@ class ExpenseReceiptUrisTest {
         assertEquals(legacyUri, expense.toEntity().receiptUri)
     }
 
+    /** Verifies null, blank, and empty receipt URI inputs serialize to null and deserialize to empty lists. */
     @Test
     fun testEmptyAndNullReceiptUris() {
         assertNull(Expense.serializeReceiptUris(emptyList()))

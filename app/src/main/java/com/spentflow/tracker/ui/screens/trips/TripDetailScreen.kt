@@ -56,6 +56,24 @@ import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 
+/**
+ * Displays the details of a single business trip, including destination metadata, travel dates,
+ * home-currency total cost, custom exchange rate configuration, trip report generation, and
+ * attached trip receipts.
+ *
+ * Provides confirmation dialogs for deleting the trip (while retaining associated expenses as
+ * general expenses) and editing or resetting the custom exchange rate via
+ * [EditTripExchangeRateDialog]. Shows a loading spinner or "Trip not found" fallback if the trip
+ * cannot be resolved from [viewModel].
+ *
+ * @param tripId Identifier of the trip to display.
+ * @param viewModel ViewModel supplying trip state and delete, rate update, and report creation actions.
+ * @param onNavigateBack Invoked when navigating back or after deleting the trip.
+ * @param onNavigateToAddExpenseToTrip Invoked with [tripId] when adding a new receipt to this trip.
+ * @param onNavigateToEditExpense Invoked with an expense ID when tapping an attached receipt card.
+ * @param onNavigateToReportDetail Invoked with the generated report ID after creating a trip report.
+ * @param isEmbedded When `true`, omits the top bar back button for embedded two-pane layouts.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripDetailScreen(

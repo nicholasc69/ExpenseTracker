@@ -26,6 +26,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
+/**
+ * Modal dialog for setting, updating, or clearing a trip's custom currency conversion rate.
+ *
+ * Accepts either a blank input (which saves `null` to revert to live market rates) or a finite
+ * positive rate strictly less than 1,000,000. When [currentRate] is non-`null`, also presents a
+ * quick-reset button to clear the custom rate directly.
+ *
+ * @param currentRate Existing custom exchange rate for the trip, or `null` when using live rates.
+ * @param tripCurrency ISO 4217 currency code of the trip's expenses.
+ * @param homeCurrency ISO 4217 home currency code that trip expenses convert into.
+ * @param onDismiss Invoked when the user cancels or dismisses the dialog.
+ * @param onSaveRate Invoked with the validated positive rate, or `null` to use live market rates.
+ */
 @Composable
 fun EditTripExchangeRateDialog(
     currentRate: Double?,

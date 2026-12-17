@@ -28,10 +28,26 @@ import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.min
 
+/**
+ * Renders customizable, multi-page PDF expense reports using Android's [PdfDocument] API.
+ *
+ * Supports configurable paper size, portrait/landscape orientation (with an extra Notes column in
+ * landscape), theme palettes ([PdfColorTheme]), expense grouping with group subtotals
+ * ([PdfGroupingMode]), optional employee/approver signature blocks, and paginated receipt photo
+ * appendix layouts ([ReceiptAppendixLayout]). Output files are written to `cacheDir/exports/`.
+ */
 object PdfExporter {
 
     private const val TAG = "PdfExporter"
 
+    /**
+     * Flattened receipt photo reference for appendix page pagination.
+     *
+     * @property expense Parent expense that owns this receipt photo.
+     * @property uri Source URI string of the receipt photo.
+     * @property photoIndex 1-based index of this photo within [expense]'s attachments.
+     * @property totalPhotos Total number of photos attached to [expense].
+     */
     private data class ReceiptAttachmentItem(
         val expense: Expense,
         val uri: String,
@@ -39,12 +55,41 @@ object PdfExporter {
         val totalPhotos: Int
     )
 
+    /**
+     * Flattened display rows rendered into the paginated itemized expense table.
+     */
     private sealed class TablePrintRow {
+        /**
+         * Section header banner introducing a grouped category or payment method.
+         *
+         * @property title Group display name.
+         * @property itemCount Number of expenses in this group.
+         */
         data class GroupHeader(val title: String, val itemCount: Int) : TablePrintRow()
+
+        /**
+         * Single itemized expense row.
+         *
+         * @property expense Expense record to print.
+         * @property isAltRow Whether to apply alternating row zebra shading.
+         */
         data class ExpenseItem(val expense: Expense, val isAltRow: Boolean) : TablePrintRow()
+
+        /**
+         * Group subtotal summary row printed after a category or payment-method group.
+         *
+         * @property label Subtotal row label (e.g. `"Travel Subtotal"`).
+         * @property subtotal Sum of group expenses converted into [currency] and rounded.
+         * @property currency Three-letter report ISO currency code.
+         */
         data class GroupSubtotal(val label: String, val subtotal: Double, val currency: String) : TablePrintRow()
     }
 
+    /**
+     * Pre-parsed ARGB color integers for the active [PdfColorTheme] alongside standard Slate neutrals.
+     *
+     * @param theme Selected [PdfColorTheme] supplying hex color tokens.
+     */
     private class ResolvedColors(theme: PdfColorTheme) {
         val primaryBanner: Int = theme.primaryBannerHex.toColorInt()
         val summaryBg: Int = theme.summaryBgHex.toColorInt()
@@ -62,6 +107,22 @@ object PdfExporter {
         val slate900: Int = "#0F172A".toColorInt()
     }
 
+    /**
+     * Generates a complete PDF report for [report] and [expenses] on [Dispatchers.IO] and writes it
+     * to `cacheDir/exports/Expense_Report_<id>_<timestamp>.pdf`.
+     *
+     * Cleans stale export files first, loads persisted [ReportLayoutSettings] unless [layoutOverride]
+     * is provided, paginates summary/expense/signature pages, and appends receipt image pages
+     * (explicitly finishing each PDF page *before* recycling its decoded bitmaps so the native PDF
+     * canvas never reads recycled memory). Deletes any partially written file on error or
+     * [OutOfMemoryError] and always closes the [PdfDocument].
+     *
+     * @param context Context used to resolve `cacheDir`, load layout settings, and decode receipt URIs.
+     * @param report Report metadata and aggregate totals to render.
+     * @param expenses Itemized expenses attached to [report].
+     * @param layoutOverride Optional [ReportLayoutSettings] overriding persisted user settings.
+     * @return The generated PDF [File], or `null` if generation fails or runs out of memory.
+     */
     suspend fun generatePdfReport(
         context: Context,
         report: Report,
@@ -220,6 +281,16 @@ object PdfExporter {
         }
     }
 
+    /**
+     * Converts [expenses] into a flat, paginated sequence of [TablePrintRow] items according to
+     * [groupingMode], sorting expenses newest-first and computing rounded group subtotals in
+     * [reportCurrency] for grouped modes.
+     *
+     * @param expenses Expenses included in the report.
+     * @param reportCurrency Target 3-letter ISO currency code for group subtotals.
+     * @param groupingMode Active [PdfGroupingMode] (`CHRONOLOGICAL`, `CATEGORY`, or `PAYMENT_METHOD`).
+     * @return Flat list of rows ready for page-by-page rendering.
+     */
     private fun buildTableRows(
         expenses: List<Expense>,
         reportCurrency: String,
@@ -268,12 +339,33 @@ object PdfExporter {
         return rows
     }
 
+    /**
+     * Resolves the display submitter name from [report], ignoring blank values and legacy
+     * `"John Doe"` placeholders, falling back to [ReportLayoutSettings.submitterName] and finally
+     * `"Unassigned"`.
+     *
+     * @param report Expense report being rendered.
+     * @param settings Active report layout settings.
+     * @return Non-blank submitter display name.
+     */
     private fun resolveSubmitter(report: Report, settings: ReportLayoutSettings): String {
         return report.submitterName.trim().takeIf { it.isNotEmpty() && it != "John Doe" }
             ?: settings.submitterName.trim().takeIf { it.isNotEmpty() }
             ?: "Unassigned"
     }
 
+    /**
+     * Draws page 1's branded top banner, report metadata card, totals summary box (total spent,
+     * reimbursable amount, items/receipts count), and itemized section heading.
+     *
+     * @param canvas Page 1 PDF canvas.
+     * @param paint Reusable [Paint] instance mutated during drawing.
+     * @param colors Pre-parsed theme color palette.
+     * @param report Report metadata and totals.
+     * @param settings Active layout settings.
+     * @param pageWidth Total page width in PDF points.
+     * @return Vertical `y` coordinate where the expense table header should begin.
+     */
     private fun drawFirstPageHeaderAndSummary(
         canvas: Canvas,
         paint: Paint,
@@ -367,6 +459,17 @@ object PdfExporter {
         return yPos + 12f
     }
 
+    /**
+     * Draws the compact header banner on continuation table and signature pages (`pageNum >= 2`).
+     *
+     * @param canvas Target PDF page canvas.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param report Report providing title and ID.
+     * @param pageWidth Total page width in PDF points.
+     * @param pageNum 1-based page number.
+     * @return Vertical `y` coordinate (`70f`) where page content should resume.
+     */
     private fun drawContinuationHeader(
         canvas: Canvas,
         paint: Paint,
@@ -393,6 +496,18 @@ object PdfExporter {
         return 70f
     }
 
+    /**
+     * Draws the shaded column header bar for the expense table, including the extra `NOTES` column
+     * when [ReportLayoutSettings.orientation] is [PdfOrientation.LANDSCAPE].
+     *
+     * @param canvas Target PDF page canvas.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param startY Top `y` coordinate of the header bar.
+     * @param pageWidth Total page width in PDF points.
+     * @param settings Active layout settings.
+     * @return Vertical `y` coordinate directly below the table header bar.
+     */
     private fun drawTableHeader(
         canvas: Canvas,
         paint: Paint,
@@ -431,6 +546,17 @@ object PdfExporter {
         return startY + 24f
     }
 
+    /**
+     * Computes horizontal column anchor X-coordinates for the expense table.
+     *
+     * Text columns use left-aligned X anchors (`0..4` in landscape, `0..3` in portrait), while
+     * monetary columns (`AMOUNT`, `CONVERTED`) use right-aligned X anchors (`5..6` in landscape,
+     * `4..5` in portrait).
+     *
+     * @param pageWidth Total page width in PDF points.
+     * @param isLandscape `true` for 7-column landscape layout, `false` for 6-column portrait layout.
+     * @return Array of column X coordinates in PDF points.
+     */
     private fun getColumnPositions(pageWidth: Int, isLandscape: Boolean): FloatArray {
         return if (isLandscape) {
             // Left edges for text cols 0..4, Right edges for numeric cols 5..6
@@ -456,6 +582,18 @@ object PdfExporter {
         }
     }
 
+    /**
+     * Renders a single [TablePrintRow] (group header, itemized expense, or group subtotal) at [yPos].
+     *
+     * @param canvas Target PDF page canvas.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param row Row model to draw.
+     * @param yPos Top `y` coordinate of the row.
+     * @param pageWidth Total page width in PDF points.
+     * @param reportCurrency Target 3-letter ISO currency code for converted expense amounts.
+     * @param settings Active layout settings.
+     */
     private fun drawTableRow(
         canvas: Canvas,
         paint: Paint,
@@ -547,6 +685,17 @@ object PdfExporter {
         }
     }
 
+    /**
+     * Draws the two-column Employee / Manager signature and date sign-off card.
+     *
+     * @param canvas Target PDF page canvas.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param startY Top `y` coordinate of the signature card.
+     * @param pageWidth Total page width in PDF points.
+     * @param report Report supplying submitter metadata.
+     * @param settings Active layout settings.
+     */
     private fun drawSignatureBlock(
         canvas: Canvas,
         paint: Paint,
@@ -583,6 +732,17 @@ object PdfExporter {
         )
     }
 
+    /**
+     * Draws the bottom page footer showing company branding, paper size, orientation, and page number.
+     *
+     * @param canvas Target PDF page canvas.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param pageWidth Total page width in PDF points.
+     * @param pageHeight Total page height in PDF points.
+     * @param pageNum 1-based page number.
+     * @param settings Active layout settings.
+     */
     private fun drawPageFooter(
         canvas: Canvas,
         paint: Paint,
@@ -601,6 +761,22 @@ object PdfExporter {
         canvas.drawText(ellipsize(footerText, paint, (pageWidth - 60).toFloat()), 30f, pageHeight - 25f, paint)
     }
 
+    /**
+     * Draws a receipt appendix page arranging [receipts] according to [ReportLayoutSettings.receiptLayout]
+     * (`ONE_FULL_PAGE`, `TWO_PER_PAGE`, or `FOUR_GRID`) and records every decoded bitmap in
+     * [pageBitmaps] so the caller can recycle them after [PdfDocument.finishPage].
+     *
+     * @param context Context used to decode receipt image URIs.
+     * @param canvas Target PDF appendix page canvas.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param receipts Chunk of receipt attachments assigned to this page.
+     * @param pageNum 1-based page number.
+     * @param pageWidth Total page width in PDF points.
+     * @param pageHeight Total page height in PDF points.
+     * @param settings Active layout settings.
+     * @param pageBitmaps Mutable collector receiving decoded bitmaps for post-flush recycling.
+     */
     private fun drawReceiptAppendixPage(
         context: Context,
         canvas: Canvas,
@@ -683,6 +859,19 @@ object PdfExporter {
         drawPageFooter(canvas, paint, colors, pageWidth, pageHeight, pageNum, settings)
     }
 
+    /**
+     * Draws a single receipt attachment card inside [slotRect], including merchant/amount header,
+     * date/category subheader, and a fit-centered, bordered bitmap (or placeholder box if the image
+     * cannot be decoded).
+     *
+     * @param context Context used to decode [ReceiptAttachmentItem.uri].
+     * @param canvas Target PDF page canvas.
+     * @param item Receipt photo metadata and URI.
+     * @param slotRect Bounding rectangle of the card in PDF points.
+     * @param paint Reusable [Paint] instance.
+     * @param colors Pre-parsed theme color palette.
+     * @param pageBitmaps Mutable collector receiving the decoded bitmap for post-flush recycling.
+     */
     private fun drawSingleReceiptSlot(
         context: Context,
         canvas: Canvas,
@@ -745,6 +934,15 @@ object PdfExporter {
         }
     }
 
+    /**
+     * Computes an aspect-ratio-preserving centered [Rect] that fits a `(srcWidth x srcHeight)`
+     * image inside [bounds].
+     *
+     * @param srcWidth Source bitmap width in pixels.
+     * @param srcHeight Source bitmap height in pixels.
+     * @param bounds Available destination rectangle in PDF points.
+     * @return Centered destination [Rect] fitting completely within [bounds].
+     */
     private fun computeFitCenterRect(srcWidth: Int, srcHeight: Int, bounds: RectF): Rect {
         if (srcWidth <= 0 || srcHeight <= 0) {
             return Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
@@ -757,6 +955,15 @@ object PdfExporter {
         return Rect(left.toInt(), top.toInt(), (left + scaledW).toInt(), (top + scaledH).toInt())
     }
 
+    /**
+     * Collapses line breaks and truncates [raw] with a trailing ellipsis (`"…"`) so the rendered
+     * text fits within [maxWidthPx] according to [paint]'s current typography settings.
+     *
+     * @param raw Input string to measure and optionally truncate.
+     * @param paint Configured [Paint] used to measure glyph widths.
+     * @param maxWidthPx Maximum allowed width in PDF points.
+     * @return Single-line string guaranteed not to exceed [maxWidthPx], or `""` if empty or no space fits.
+     */
     private fun ellipsize(raw: String, paint: Paint, maxWidthPx: Float): String {
         val singleLine = raw.replace('\r', ' ').replace('\n', ' ').trim()
         if (singleLine.isEmpty() || maxWidthPx <= 0f) return ""

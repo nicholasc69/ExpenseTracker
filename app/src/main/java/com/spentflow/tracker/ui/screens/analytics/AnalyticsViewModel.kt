@@ -18,11 +18,29 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
+/**
+ * ViewModel that aggregates recorded expenses into an [AnalyticsSummary] converted to the user's
+ * home currency.
+ *
+ * Reactively combines all expenses, trips (for trip-scoped currency conversion rules), the active
+ * home currency preference, and exchange rate sync events, computing totals on [Dispatchers.Default].
+ *
+ * @param expenseRepository Repository providing recorded expenses and the home currency preference.
+ * @param tripRepository Repository providing trips used to resolve currency conversion rates.
+ */
 class AnalyticsViewModel(
     expenseRepository: ExpenseRepository,
     tripRepository: TripRepository
 ) : ViewModel() {
 
+    /**
+     * Reactive [StateFlow] emitting the latest [AnalyticsSummary] in the user's home currency.
+     *
+     * Aggregates total spending, per-category breakdowns sorted descending by amount, chronological
+     * monthly spending totals, and the top 5 merchants by total spend. All monetary values are
+     * rounded via [CurrencyUtils.roundMoney]. Starts with an empty summary and remains active
+     * while subscribed with a 5-second stop timeout.
+     */
     val analyticsData: StateFlow<AnalyticsSummary> = combine(
         expenseRepository.allExpenses,
         tripRepository.allTrips,

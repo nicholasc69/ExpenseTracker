@@ -2,6 +2,26 @@ package com.spentflow.tracker.data.model
 
 import com.spentflow.tracker.data.local.entity.ExpenseEntity
 
+/**
+ * Domain model representing a single tracked expense with typed enums and multi-receipt support.
+ *
+ * @property id Unique database identifier (`0` for an unsaved expense).
+ * @property merchant Name of the vendor or merchant.
+ * @property amount Monetary amount spent in [currency].
+ * @property currency ISO 4217 3-letter currency code (defaults to `"USD"`).
+ * @property category Categorization of the expense.
+ * @property date Transaction timestamp as epoch milliseconds.
+ * @property notes Optional user notes describing the expense.
+ * @property reportId Identifier of the parent [Report], or `null` if unassigned.
+ * @property tripId Identifier of the associated [Trip], or `null` if not linked to a trip.
+ * @property isReimbursable Whether the expense is eligible for reimbursement.
+ * @property isBusiness Whether the expense is a business expense (`false` for personal).
+ * @property paymentMethod Payment instrument used for the transaction.
+ * @property receiptUris Ordered list of local file/content URI strings for attached receipt images.
+ * @property receiptOcrConfidence Optional OCR confidence score (`0f..1f`) from receipt scanning.
+ * @property isFlagged Whether the expense is flagged for policy review or user attention.
+ * @property flagReason Description of why the expense was flagged, if applicable.
+ */
 data class Expense(
     val id: Long = 0,
     val merchant: String,
@@ -20,9 +40,20 @@ data class Expense(
     val isFlagged: Boolean = false,
     val flagReason: String = ""
 ) {
+    /**
+     * Convenience accessor for the primary (first) receipt URI, or `null` if no receipts are attached.
+     */
     val receiptUri: String?
         get() = receiptUris.firstOrNull()
 
+    /**
+     * Converts this domain model into a Room [ExpenseEntity] ready for persistence.
+     *
+     * Trims [merchant], normalizes [currency] to uppercase, serializes enum properties by name,
+     * and encodes [receiptUris] using [serializeReceiptUris].
+     *
+     * @return The corresponding [ExpenseEntity].
+     */
     fun toEntity(): ExpenseEntity {
         return ExpenseEntity(
             id = id,
@@ -45,6 +76,16 @@ data class Expense(
     }
 
     companion object {
+        /**
+         * Serializes a list of receipt URI strings into a single nullable database column value.
+         *
+         * Blank entries are stripped. Returns `null` when empty, the raw string directly when
+         * there is a single simple URI (no leading `[` or line breaks) for backward compatibility,
+         * or a JSON-encoded string array otherwise.
+         *
+         * @param uris Receipt URI strings to serialize.
+         * @return Serialized string for storage in [ExpenseEntity.receiptUri], or `null` if empty.
+         */
         fun serializeReceiptUris(uris: List<String>): String? {
             val cleaned = uris.map { it.trim() }.filter { it.isNotEmpty() }
             return when {
@@ -61,6 +102,15 @@ data class Expense(
             }
         }
 
+        /**
+         * Deserializes a stored [ExpenseEntity.receiptUri] value back into a list of URI strings.
+         *
+         * Supports JSON string arrays (`[...]`), single plain URIs, and legacy newline-delimited
+         * URI strings. Blank or `null` inputs return an empty list.
+         *
+         * @param raw Raw database column value.
+         * @return Non-empty, trimmed receipt URI strings in stored order.
+         */
         fun deserializeReceiptUris(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
             val trimmed = raw.trim()
@@ -159,6 +209,15 @@ data class Expense(
             return result
         }
 
+        /**
+         * Maps a persisted Room [ExpenseEntity] to an [Expense] domain model.
+         *
+         * Resolves [ExpenseCategory] and [PaymentMethod] safely with fallback defaults and
+         * deserializes [ExpenseEntity.receiptUri] via [deserializeReceiptUris].
+         *
+         * @param entity Persisted database entity.
+         * @return Hydrated [Expense] domain instance.
+         */
         fun fromEntity(entity: ExpenseEntity): Expense {
             return Expense(
                 id = entity.id,

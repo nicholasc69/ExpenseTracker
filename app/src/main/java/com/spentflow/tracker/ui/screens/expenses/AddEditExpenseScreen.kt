@@ -102,6 +102,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Form screen for creating a new expense or editing an existing one.
+ *
+ * Supports SmartScan OCR auto-fill (consuming staged results from
+ * [ExpenseViewModel.pendingOcrResult] or launching [ReceiptScannerModal] inline), multi-photo
+ * receipt capture via camera or gallery with full-screen viewing ([ReceiptViewerDialog]), positive
+ * amount validation, a missing-receipt policy warning for expenses over `$150.00`, date picking,
+ * currency/trip/report selectors, category and payment method chips, reimbursable/business
+ * switches, and deletion with confirmation. Can operate standalone or embedded in a two-pane
+ * detail view via [isEmbedded].
+ *
+ * @param expenseId ID of an existing expense to edit, or `null` (or `<= 0`) to create a new
+ * expense.
+ * @param prefilledReportId Optional report ID preselected when creating a new expense from a
+ * report context.
+ * @param prefilledTripId Optional trip ID preselected when creating a new expense from a trip
+ * context; when available, the form currency defaults to that trip's currency.
+ * @param viewModel The [ExpenseViewModel] used to load, save, and delete expenses as well as
+ * consume staged OCR results.
+ * @param tripViewModel Optional [TripViewModel] supplying available business trips for the trip
+ * selector.
+ * @param reportViewModel Optional [ReportViewModel] supplying available reports for the report
+ * selector.
+ * @param onNavigateBack Callback invoked when navigating back, clearing an embedded selection, or
+ * completing a save/delete operation.
+ * @param isEmbedded `true` when hosted as an embedded detail pane in a two-pane layout; adjusts
+ * the top-bar navigation affordance, form max width, and resets the form after saving.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditExpenseScreen(

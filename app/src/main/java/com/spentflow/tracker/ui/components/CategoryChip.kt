@@ -29,6 +29,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.ExpenseCategory
 
+/**
+ * Compact pill-shaped badge displaying the representative Material icon and localized label
+ * for an [ExpenseCategory].
+ *
+ * @param category The [ExpenseCategory] to render.
+ * @param modifier [Modifier] applied to the outer chip [Row].
+ */
 @Composable
 fun CategoryChip(
     category: ExpenseCategory,

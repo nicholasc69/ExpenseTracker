@@ -62,14 +62,30 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/**
+ * Thread-safe handle wrapping an open [ParcelFileDescriptor] and Android [PdfRenderer].
+ *
+ * Synchronizes page rendering via [mutex] and tracks disposal via [isClosed] so background
+ * `Dispatchers.IO` render jobs never access a closed renderer.
+ *
+ * @property fileDescriptor Read-only descriptor backing [renderer].
+ * @property renderer Active Android [PdfRenderer] instance.
+ */
 private class PdfRenderSession(
     val fileDescriptor: ParcelFileDescriptor,
     val renderer: PdfRenderer
 ) {
+    /** Coroutine mutex serializing `PdfRenderer.openPage` calls (required because [PdfRenderer] is not thread-safe). */
     val mutex = Mutex()
+
+    /** Volatile disposal flag checked before opening pages on background threads. */
     @Volatile
     var isClosed = false
 
+    /**
+     * Marks the session closed and safely releases both [renderer] and [fileDescriptor],
+     * suppressing any cleanup exceptions.
+     */
     fun close() {
         isClosed = true
         runCatching { renderer.close() }
@@ -77,6 +93,19 @@ private class PdfRenderSession(
     }
 }
 
+/**
+ * Full-screen modal dialog for previewing and sharing a generated PDF report.
+ *
+ * Opens [pdfFile] and rasterizes individual pages off the main thread on `Dispatchers.IO`
+ * (capped at 2448x3264 px for crisp rendering on large foldable displays), recycling previous
+ * bitmaps automatically and closing the underlying [PdfRenderer] on dismissal.
+ * Adapts to [FoldablePosture.Tabletop] using [TabletopSplitLayout] to show the rendered page
+ * above the fold crease and page/share controls below.
+ *
+ * @param pdfFile Local PDF [File] to open and preview.
+ * @param onDismiss Callback invoked when the user closes or dismisses the modal.
+ * @param onShare Callback invoked when the user taps the Share PDF action.
+ */
 @Composable
 fun PdfPreviewModal(
     pdfFile: File,

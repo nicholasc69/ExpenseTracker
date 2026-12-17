@@ -9,6 +9,16 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
+/**
+ * Manages internal app storage for persisted receipt images (`filesDir/receipts/`) and lifecycle
+ * cleanup of temporary camera captures (`cacheDir/camera_captures/`) and report exports (`cacheDir/exports/`).
+ *
+ * Security and storage guarantees:
+ * - Re-encodes incoming photos as EXIF-oriented, downscaled JPEGs (max 2048 px, quality 85) to
+ *   strip GPS/device EXIF metadata and limit disk usage, with a bounded 25 MB raw-stream fallback.
+ * - Enforces canonical path containment checks inside `filesDir/receipts/` when deleting or
+ *   short-circuiting already-persisted `file://` URIs to prevent directory traversal.
+ */
 object ReceiptImageStorage {
 
     private const val TAG = "ReceiptImageStorage"
@@ -22,10 +32,17 @@ object ReceiptImageStorage {
 
     /**
      * Saves a receipt image into internal app storage (`filesDir/receipts/`), re-encoding
-     * as an EXIF-oriented, downscaled JPEG to strip sensitive GPS/device EXIF metadata
-     * and cap disk footprint. Falls back to a bounded raw stream copy if bitmap re-encoding
-     * fails so valid receipts are never silently dropped. Returns `null` if the source URI
-     * cannot be read or is empty.
+     * as an EXIF-oriented, downscaled JPEG (max [MAX_STORED_DIMENSION] px, quality [JPEG_QUALITY])
+     * to strip sensitive GPS/device EXIF metadata and cap disk footprint.
+     *
+     * If [sourceUri] already resolves inside `filesDir/receipts/`, returns it unchanged without
+     * duplicating the file. Falls back to a bounded raw stream copy (capped at [MAX_RAW_FALLBACK_BYTES])
+     * if bitmap re-encoding fails so valid receipts are never silently dropped.
+     *
+     * @param context Context used to resolve `filesDir` and read [sourceUri].
+     * @param sourceUri Source image URI (`content://` or `file://`).
+     * @return `file://` URI string of the persisted receipt image, or `null` if [sourceUri] cannot
+     *   be read, is empty, or exceeds the raw fallback size cap.
      */
     fun saveReceiptImageLocally(context: Context, sourceUri: Uri): String? {
         return try {
@@ -90,10 +107,27 @@ object ReceiptImageStorage {
         }
     }
 
+    /**
+     * Persists a batch of receipt image URIs into internal storage via [saveReceiptImageLocally].
+     *
+     * @param context Context used to resolve internal storage and read source URIs.
+     * @param sourceUris Ordered list of source image URIs to persist.
+     * @return List of persisted `file://` URI strings for all images that saved successfully.
+     */
     fun saveReceiptImagesLocally(context: Context, sourceUris: List<Uri>): List<String> {
         return sourceUris.mapNotNull { uri -> saveReceiptImageLocally(context, uri) }
     }
 
+    /**
+     * Deletes local receipt files referenced by [uriStrings], strictly bounded to `filesDir/receipts/`.
+     *
+     * Only `file://` URIs whose canonical path starts with the canonical `filesDir/receipts/`
+     * directory prefix are deleted; non-file URIs, path-traversal attempts, and missing files are
+     * silently ignored.
+     *
+     * @param context Context used to resolve `filesDir/receipts/`.
+     * @param uriStrings Collection of receipt URI strings to remove from disk.
+     */
     fun deleteReceiptFiles(context: Context, uriStrings: List<String>) {
         if (uriStrings.isEmpty()) return
         val receiptsDir = File(context.filesDir, RECEIPTS_DIR_NAME).canonicalFile
@@ -112,6 +146,11 @@ object ReceiptImageStorage {
         }
     }
 
+    /**
+     * Deletes every file inside `filesDir/receipts/` (e.g. during a full user data wipe).
+     *
+     * @param context Context used to resolve `filesDir/receipts/`.
+     */
     fun clearAllReceipts(context: Context) {
         runCatching {
             val receiptsDir = File(context.filesDir, RECEIPTS_DIR_NAME)
@@ -121,6 +160,14 @@ object ReceiptImageStorage {
         }
     }
 
+    /**
+     * Purges stale temporary camera capture files in `cacheDir/camera_captures/` as well as legacy
+     * `receipt_capture_*` files in root `cacheDir`.
+     *
+     * @param context Context used to resolve `cacheDir`.
+     * @param maxAgeMs Maximum allowed file age in milliseconds (defaults to 24 hours). Passing
+     *   `<= 0` deletes all files inside `cacheDir/camera_captures/` regardless of age.
+     */
     fun cleanupTempCameraCaptures(context: Context, maxAgeMs: Long = MAX_STALE_AGE_MS) {
         runCatching {
             val cutoff = System.currentTimeMillis() - maxAgeMs
@@ -139,6 +186,13 @@ object ReceiptImageStorage {
         }
     }
 
+    /**
+     * Purges stale exported PDF and CSV report files in `cacheDir/exports/` as well as legacy
+     * `Expense_Report_*.pdf`/`.csv` files in root `cacheDir`.
+     *
+     * @param context Context used to resolve `cacheDir`.
+     * @param maxAgeMs Maximum allowed file age in milliseconds before deletion (defaults to 24 hours).
+     */
     fun cleanupStaleExports(context: Context, maxAgeMs: Long = MAX_STALE_AGE_MS) {
         runCatching {
             val cutoff = System.currentTimeMillis() - maxAgeMs
@@ -160,6 +214,14 @@ object ReceiptImageStorage {
         }
     }
 
+    /**
+     * Checks whether [uri] is a `file://` URI pointing to an existing file whose canonical path
+     * resides strictly inside [receiptsDir].
+     *
+     * @param uri Candidate URI to test.
+     * @param receiptsDir Internal `filesDir/receipts/` directory.
+     * @return `true` if [uri] already points to an existing file inside [receiptsDir], `false` otherwise.
+     */
     private fun isUriInsideReceiptsDir(uri: Uri, receiptsDir: File): Boolean {
         if (uri.scheme != "file") return false
         val path = uri.path ?: return false

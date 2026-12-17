@@ -20,6 +20,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/**
+ * ViewModel backing [SettingsScreen], coordinating app preferences, launcher icon switching,
+ * exchange rate refreshes, encrypted/plain JSON database backups, and destructive data clearing.
+ *
+ * @param appContext Context from which the application context is retained for system and storage calls.
+ * @param expenseRepository Repository managing home currency preference and full database wipe operations.
+ * @param backupManager Manager responsible for inspecting, exporting, and restoring backup archives.
+ */
 class SettingsViewModel(
     appContext: Context,
     private val expenseRepository: ExpenseRepository,
@@ -28,20 +36,33 @@ class SettingsViewModel(
 
     private val context = appContext.applicationContext
 
+    /** Current user-configured ISO 4217 home currency code. */
     val homeCurrency: StateFlow<String> = expenseRepository.homeCurrencyFlow
+
+    /** Persisted PDF and report export layout settings. */
     val reportLayoutSettings: StateFlow<ReportLayoutSettings> = ReportSettingsStore.settingsFlow
+
+    /** Epoch millisecond timestamp of the most recent successful exchange rate sync, or `0L` if never synced. */
     val lastRateUpdateTimestamp: StateFlow<Long> = ExchangeRateApi.lastUpdateTimestamp
 
     private val _currentAppIcon = MutableStateFlow(AppIconVariant.FLOW_RECEIPT)
+
+    /** Currently active app launcher icon variant, loaded asynchronously on initialization. */
     val currentAppIcon: StateFlow<AppIconVariant> = _currentAppIcon.asStateFlow()
 
     private val _isSyncingRates = MutableStateFlow(false)
+
+    /** Emits `true` while an exchange rate API refresh is in progress. */
     val isSyncingRates: StateFlow<Boolean> = _isSyncingRates.asStateFlow()
 
     private val _isBackupProcessing = MutableStateFlow(false)
+
+    /** Emits `true` while a backup export or restore operation is in progress. */
     val isBackupProcessing: StateFlow<Boolean> = _isBackupProcessing.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** One-shot user-facing status messages intended for toast notifications. */
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     init {
@@ -50,6 +71,12 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Switches the active launcher icon alias to [variant] if it differs from the current icon
+     * and emits a status message via [messages].
+     *
+     * @param variant Desired [AppIconVariant] to enable.
+     */
     fun setAppIcon(variant: AppIconVariant) {
         if (_currentAppIcon.value == variant) return
         viewModelScope.launch {
@@ -63,18 +90,32 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Updates the persisted default home currency code.
+     *
+     * @param currencyCode ISO 4217 currency code to store as the home currency.
+     */
     fun setHomeCurrency(currencyCode: String) {
         runCatching {
             expenseRepository.homeCurrency = currencyCode
         }
     }
 
+    /**
+     * Persists updated PDF and report layout preferences asynchronously on [Dispatchers.IO].
+     *
+     * @param updated New [ReportLayoutSettings] configuration to save.
+     */
     fun updateReportLayoutSettings(updated: ReportLayoutSettings) {
         viewModelScope.launch(Dispatchers.IO) {
             ReportSettingsStore.save(context, updated)
         }
     }
 
+    /**
+     * Fetches and caches the latest exchange rates from [ExchangeRateApi], emitting a status
+     * message upon completion. Ignored if a sync is already running.
+     */
     fun refreshExchangeRates() {
         if (_isSyncingRates.value) return
         viewModelScope.launch {
@@ -88,6 +129,14 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Exports the local database to [uri], optionally encrypting the archive with [passphrase].
+     *
+     * Ignored if another backup or restore job is already running.
+     *
+     * @param uri Destination document [Uri] created via Storage Access Framework.
+     * @param passphrase Optional passphrase for AES-256-GCM encryption; `null` or empty exports plain JSON.
+     */
     fun exportBackup(uri: Uri, passphrase: String? = null) {
         if (_isBackupProcessing.value) return
         viewModelScope.launch {
@@ -102,10 +151,24 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Inspects the backup file at [uri] to determine whether it requires a decryption passphrase.
+     *
+     * @param uri Source document [Uri] selected by the user.
+     * @return `true` if the backup payload is encrypted, `false` otherwise.
+     */
     suspend fun isBackupEncrypted(uri: Uri): Boolean {
         return backupManager.peekIsEncrypted(context, uri)
     }
 
+    /**
+     * Restores the local database from the backup file at [uri], replacing existing records.
+     *
+     * Ignored if another backup or restore job is already running.
+     *
+     * @param uri Source backup document [Uri].
+     * @param passphrase Optional decryption passphrase required when restoring an encrypted backup.
+     */
     fun restoreBackup(uri: Uri, passphrase: String? = null) {
         if (_isBackupProcessing.value) return
         viewModelScope.launch {
@@ -122,6 +185,10 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Permanently deletes all stored expenses, reports, trips, and receipt files, then emits a
+     * confirmation message via [messages].
+     */
     fun clearAllData() {
         viewModelScope.launch {
             expenseRepository.clearAllData()

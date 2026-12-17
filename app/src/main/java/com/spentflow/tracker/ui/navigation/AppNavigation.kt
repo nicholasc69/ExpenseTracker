@@ -69,6 +69,14 @@ import com.spentflow.tracker.ui.screens.trips.TripDetailScreen
 import com.spentflow.tracker.ui.screens.trips.TripListScreen
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
 
+/**
+ * Descriptor for a top-level destination displayed in the bottom navigation bar or navigation rail.
+ *
+ * @property title User-visible label for the destination.
+ * @property route Navigation route string matching a [Screen] entry.
+ * @property selectedIcon Filled icon displayed when this destination is active.
+ * @property unselectedIcon Outlined icon displayed when this destination is inactive.
+ */
 data class BottomNavItem(
     val title: String,
     val route: String,
@@ -76,6 +84,10 @@ data class BottomNavItem(
     val unselectedIcon: ImageVector
 )
 
+/**
+ * Full 6-item list of top-level navigation destinations displayed in the [NavigationRail]
+ * on Medium and Expanded displays.
+ */
 val bottomNavItems = listOf(
     BottomNavItem("Dashboard", Screen.Dashboard.route, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
     BottomNavItem("Expenses", Screen.ExpenseList.route, Icons.Filled.Receipt, Icons.Outlined.Receipt),
@@ -92,6 +104,7 @@ val bottomNavItems = listOf(
  */
 val compactBottomNavItems = bottomNavItems.filterNot { it.route == Screen.Settings.route }
 
+/** Routes that display the leading [NavigationRail] when in rail navigation mode. */
 private val TOP_LEVEL_ROUTES = setOf(
     Screen.Dashboard.route,
     Screen.ExpenseList.route,
@@ -101,8 +114,26 @@ private val TOP_LEVEL_ROUTES = setOf(
     Screen.Settings.route
 )
 
+/** Routes that display the 5-tab [NavigationBar] when in compact navigation mode. */
 private val COMPACT_BOTTOM_BAR_ROUTES = TOP_LEVEL_ROUTES - Screen.Settings.route
 
+/**
+ * Root navigation container for SpentFlow, wiring all [Screen] routes with adaptive navigation chrome.
+ *
+ * Adapts automatically to [LocalAdaptiveLayoutInfo]:
+ * - Uses a 5-tab bottom [NavigationBar] on compact screens and a 6-item leading [NavigationRail] on
+ *   medium/expanded screens.
+ * - Preserves selected Trip, Report, and Expense IDs across fold/unfold transitions and promotes
+ *   standalone detail routes into their two-pane list-detail hosts when unfolding.
+ *
+ * @param dashboardViewModel ViewModel supplying dashboard summary and quick-action state.
+ * @param expenseViewModel ViewModel managing expenses, editing, and pending OCR auto-fill results.
+ * @param reportViewModel ViewModel managing expense reports and report details.
+ * @param tripViewModel ViewModel managing business trips and trip details.
+ * @param analyticsViewModel ViewModel supplying spending analytics and charts.
+ * @param settingsViewModel ViewModel managing app preferences, export, and backup settings.
+ * @param navController Navigation controller managing the [NavHost] back stack.
+ */
 @Composable
 fun AppNavigation(
     dashboardViewModel: DashboardViewModel,

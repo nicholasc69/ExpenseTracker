@@ -17,6 +17,18 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
+/**
+ * Immutable UI state snapshot rendered by [DashboardScreen].
+ *
+ * @property totalSpent Sum of all recorded expenses converted to [currencyCode] and rounded.
+ * @property totalReportSpent Sum of recorded expenses assigned to a report (`reportId != null`),
+ * converted to [currencyCode] and rounded.
+ * @property recentExpenses Up to the 5 most recent expenses displayed in the dashboard feed.
+ * @property activeReports Up to 4 expense reports shown in the dashboard reports section.
+ * @property categorySpends Per-category totals and percentage shares ordered descending by total.
+ * @property currencyCode Active home ISO currency code used for formatting amounts.
+ * @property isLoading `true` while the initial dashboard snapshot has not yet been emitted.
+ */
 data class DashboardUiState(
     val totalSpent: Double = 0.0,
     val totalReportSpent: Double = 0.0,
@@ -27,12 +39,27 @@ data class DashboardUiState(
     val isLoading: Boolean = false
 )
 
+/**
+ * ViewModel powering [DashboardScreen] by combining expenses, reports, trips, home currency
+ * preferences, and exchange rate updates into a reactive [DashboardUiState] stream.
+ *
+ * @param expenseRepository Repository providing recorded expenses and the home currency setting.
+ * @param reportRepository Repository providing expense reports.
+ * @param tripRepository Repository providing trips used when converting expense currencies.
+ */
 class DashboardViewModel(
     expenseRepository: ExpenseRepository,
     reportRepository: ReportRepository,
     tripRepository: TripRepository
 ) : ViewModel() {
 
+    /**
+     * Reactive [StateFlow] of [DashboardUiState] computed on [Dispatchers.Default] whenever
+     * expenses, reports, trips, the home currency, or exchange rates change.
+     *
+     * Starts in a loading state (`isLoading = true`) and remains active while subscribed with a
+     * 5-second stop timeout.
+     */
     val uiState: StateFlow<DashboardUiState> = combine(
         expenseRepository.allExpenses,
         reportRepository.allReports,

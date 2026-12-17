@@ -15,6 +15,12 @@ import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.ReportStatus
 import com.spentflow.tracker.ui.theme.EmeraldDark
 
+/**
+ * Pill-shaped badge rendering a [ReportStatus]'s human-readable label with emerald tonal styling.
+ *
+ * @param status The [ReportStatus] whose label is displayed.
+ * @param modifier [Modifier] applied to the outer badge [Box].
+ */
 @Composable
 fun StatusBadge(
     status: ReportStatus,

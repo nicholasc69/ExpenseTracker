@@ -25,6 +25,14 @@ import androidx.compose.ui.unit.dp
 import com.spentflow.tracker.data.model.CurrencyData
 import com.spentflow.tracker.data.model.CurrencyInfo
 
+/**
+ * Interactive currency picker displaying the currently selected currency symbol and ISO code,
+ * expanding into a [DropdownMenu] listing all [CurrencyData.SUPPORTED_CURRENCIES].
+ *
+ * @param selectedCurrencyCode ISO 4217 currency code (e.g. `"USD"`) currently selected.
+ * @param onCurrencySelected Callback invoked with the chosen [CurrencyInfo] when a menu item is tapped.
+ * @param modifier [Modifier] applied to the outer anchor [Box].
+ */
 @Composable
 fun CurrencyDropdown(
     selectedCurrencyCode: String,

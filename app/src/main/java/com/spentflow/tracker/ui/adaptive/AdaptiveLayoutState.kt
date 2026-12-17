@@ -25,23 +25,46 @@ import androidx.window.layout.WindowInfoTracker
  * - [NAVIGATION_RAIL]: 6-item left NavigationRail (e.g. Z Fold 8 7.6" 4:3 inner screen in portrait/landscape & Samsung DeX).
  */
 enum class AdaptiveNavigationMode {
+    /** Compact 5-tab bottom navigation bar with Settings accessible from screen headers. */
     BOTTOM_BAR_COMPACT,
+
+    /** Persistent 6-destination vertical navigation rail along the leading edge. */
     NAVIGATION_RAIL
 }
 
+/**
+ * Physical orientation of a foldable display's hinge or fold line.
+ */
 enum class FoldAxis {
+    /** Fold runs horizontally across the display (top/bottom halves, e.g. Tabletop posture). */
     HORIZONTAL,
+
+    /** Fold runs vertically down the display (left/right halves, e.g. Book posture). */
     VERTICAL
 }
 
+/**
+ * Physical hinge angle classification for a foldable device.
+ */
 enum class FoldHingeState {
+    /** Display is fully unfolded and flat (180 degrees). */
     FLAT,
+
+    /** Display is partially folded at an intermediate angle (e.g. ~90-135 degrees). */
     HALF_OPENED
 }
 
 /**
  * Pure Kotlin snapshot of a [FoldingFeature] in Activity window coordinates so posture math
  * can be deterministically unit-tested on the JVM without Android framework Rect mocks.
+ *
+ * @property leftPx Left edge of the folding feature in window pixels.
+ * @property topPx Top edge of the folding feature in window pixels.
+ * @property rightPx Right edge of the folding feature in window pixels.
+ * @property bottomPx Bottom edge of the folding feature in window pixels.
+ * @property axis Orientation of the fold ([FoldAxis.HORIZONTAL] or [FoldAxis.VERTICAL]).
+ * @property state Physical hinge state ([FoldHingeState.FLAT] or [FoldHingeState.HALF_OPENED]).
+ * @property isSeparating Whether the folding feature physically separates the display into two logical areas.
  */
 @Immutable
 data class FoldFeatureSnapshot(
@@ -53,7 +76,10 @@ data class FoldFeatureSnapshot(
     val state: FoldHingeState,
     val isSeparating: Boolean
 ) {
+    /** Non-negative width of the folding feature in pixels. */
     val widthPx: Int get() = (rightPx - leftPx).coerceAtLeast(0)
+
+    /** Non-negative height of the folding feature in pixels. */
     val heightPx: Int get() = (bottomPx - topPx).coerceAtLeast(0)
 }
 
@@ -62,11 +88,18 @@ data class FoldFeatureSnapshot(
  */
 @Immutable
 sealed interface FoldablePosture {
+    /** Standard flat or non-foldable display posture with no active separating hinge. */
     data object Normal : FoldablePosture
 
     /**
      * Device is half-opened horizontally on a flat surface (Flex / Tabletop Mode).
      * Bounds are expressed in both Activity window pixels and Dp.
+     *
+     * @property hingeTopPx Top coordinate of the horizontal hinge in Activity window pixels.
+     * @property hingeBottomPx Bottom coordinate of the horizontal hinge in Activity window pixels.
+     * @property hingeTopDp Top coordinate of the horizontal hinge in [Dp].
+     * @property hingeBottomDp Bottom coordinate of the horizontal hinge in [Dp].
+     * @property hingeHeightDp Vertical thickness of the horizontal hinge in [Dp].
      */
     @Immutable
     data class Tabletop(
@@ -80,6 +113,13 @@ sealed interface FoldablePosture {
     /**
      * Device has a vertical fold (half-opened Book posture or separating dual-pane crease).
      * Bounds are expressed in both Activity window pixels and Dp.
+     *
+     * @property hingeLeftPx Left coordinate of the vertical hinge in Activity window pixels.
+     * @property hingeRightPx Right coordinate of the vertical hinge in Activity window pixels.
+     * @property hingeLeftDp Left coordinate of the vertical hinge in [Dp].
+     * @property hingeRightDp Right coordinate of the vertical hinge in [Dp].
+     * @property hingeWidthDp Horizontal thickness of the vertical hinge in [Dp].
+     * @property isHalfOpened `true` when the hinge is physically half-opened, `false` when flat but separating.
      */
     @Immutable
     data class Book(
@@ -94,6 +134,13 @@ sealed interface FoldablePosture {
 
 /**
  * Unified adaptive window and foldable posture state consumed across SpentFlow screens and modals.
+ *
+ * @property widthSizeClass Material 3 [WindowWidthSizeClass] for the current Activity window.
+ * @property heightSizeClass Material 3 [WindowHeightSizeClass] for the current Activity window.
+ * @property posture Derived [FoldablePosture] for hinge-aware layout adaptation.
+ * @property navigationMode Navigation chrome style ([AdaptiveNavigationMode]) for the current width class.
+ * @property useTwoPaneListDetail Whether list/detail screens should render side-by-side two-pane layouts.
+ * @property gridColumns Recommended number of content columns for card grids (`1` on compact, `2` on wider displays).
  */
 @Immutable
 data class AdaptiveLayoutInfo(
@@ -104,19 +151,27 @@ data class AdaptiveLayoutInfo(
     val useTwoPaneListDetail: Boolean = false,
     val gridColumns: Int = 1
 ) {
+    /** `true` when the window width falls in [WindowWidthSizeClass.Compact]. */
     val isCompactWidth: Boolean
         get() = widthSizeClass == WindowWidthSizeClass.Compact
 
+    /** `true` when the window width falls in [WindowWidthSizeClass.Expanded]. */
     val isExpandedWidth: Boolean
         get() = widthSizeClass == WindowWidthSizeClass.Expanded
 
+    /** `true` when the device is currently in [FoldablePosture.Tabletop] posture. */
     val isTabletop: Boolean
         get() = posture is FoldablePosture.Tabletop
 
+    /** `true` when the device is currently in [FoldablePosture.Book] posture. */
     val isBook: Boolean
         get() = posture is FoldablePosture.Book
 }
 
+/**
+ * CompositionLocal providing the current [AdaptiveLayoutInfo] down the Compose hierarchy.
+ * Defaults to a compact, normal-posture [AdaptiveLayoutInfo] for previews and tests.
+ */
 val LocalAdaptiveLayoutInfo = compositionLocalOf { AdaptiveLayoutInfo() }
 
 /**
@@ -127,6 +182,12 @@ val LocalAdaptiveLayoutInfo = compositionLocalOf { AdaptiveLayoutInfo() }
  * - Inner screen portrait (7.6" 4:3, 1848x2448 px -> ~736x975dp): `Medium` -> 6-item rail, two-pane list-detail, 2 columns.
  * - Inner screen landscape (7.6" 4:3, 2448x1848 px -> ~975x736dp): `Expanded` -> 6-item rail, two-pane list-detail, 2 columns.
  * - Flex / Tabletop (`HALF_OPENED` + `HORIZONTAL`): `FoldablePosture.Tabletop`, disables horizontal list-detail split.
+ *
+ * @param widthSizeClass Current horizontal window size class.
+ * @param heightSizeClass Current vertical window size class.
+ * @param foldSnapshot Optional snapshot of the active [FoldingFeature], or `null` if none is reported.
+ * @param density Display pixel density (`px / dp`) used to convert hinge bounds to [Dp]. Non-positive or non-finite values default to `1f`.
+ * @return Computed [AdaptiveLayoutInfo] describing posture, chrome mode, two-pane eligibility, and grid columns.
  */
 fun computeAdaptiveLayoutInfo(
     widthSizeClass: WindowWidthSizeClass,
@@ -188,6 +249,15 @@ fun computeAdaptiveLayoutInfo(
     )
 }
 
+/**
+ * Convenience overload that derives a [WindowSizeClass] from a raw [DpSize] and computes
+ * the corresponding [AdaptiveLayoutInfo]. Primarily useful for unit tests and previews.
+ *
+ * @param size Viewport dimensions in [DpSize].
+ * @param foldSnapshot Optional snapshot of the active [FoldingFeature].
+ * @param density Display pixel density (`px / dp`) used to convert hinge bounds to [Dp].
+ * @return Computed [AdaptiveLayoutInfo] for the given [size] and posture.
+ */
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 fun computeAdaptiveLayoutInfoFromDpSize(
     size: DpSize,
@@ -203,6 +273,13 @@ fun computeAdaptiveLayoutInfoFromDpSize(
     )
 }
 
+/**
+ * Observes [activity] window size classes and Jetpack WindowManager [FoldingFeature] updates,
+ * returning a remembered [AdaptiveLayoutInfo] that recomposes on resize, rotation, or fold transitions.
+ *
+ * @param activity Host [Activity] whose window metrics and layout features are observed.
+ * @return Live [AdaptiveLayoutInfo] for [activity].
+ */
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun rememberAdaptiveLayoutInfo(activity: Activity): AdaptiveLayoutInfo {
@@ -232,6 +309,9 @@ fun rememberAdaptiveLayoutInfo(activity: Activity): AdaptiveLayoutInfo {
     }
 }
 
+/**
+ * Converts an Android Jetpack WindowManager [FoldingFeature] into a platform-independent [FoldFeatureSnapshot].
+ */
 private fun FoldingFeature.toSnapshot(): FoldFeatureSnapshot {
     val rect = bounds
     val axis = if (orientation == FoldingFeature.Orientation.HORIZONTAL) {

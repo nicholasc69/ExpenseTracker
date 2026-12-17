@@ -20,6 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.spentflow.tracker.data.model.Report
 
+/**
+ * Material 3 exposed dropdown menu allowing the user to assign an expense to an existing [Report]
+ * or leave it unassigned (`null`).
+ *
+ * @param reports Available [Report] options listed in the dropdown menu.
+ * @param selectedReportId ID of the currently assigned report, or `null` if unassigned.
+ * @param onReportSelected Callback invoked with the chosen report ID, or `null` when `"No Report (Unassigned)"` is picked.
+ * @param modifier [Modifier] applied to the root [ExposedDropdownMenuBox].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportSelector(

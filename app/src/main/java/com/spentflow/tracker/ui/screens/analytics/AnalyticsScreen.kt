@@ -36,6 +36,20 @@ import com.spentflow.tracker.ui.components.DonutCategoryChart
 import com.spentflow.tracker.ui.components.MonthlyBarChart
 import com.spentflow.tracker.utils.CurrencyUtils
 
+/**
+ * Displays spending analytics and visual reports, including total recorded spending, an expenses
+ * by category donut chart ([DonutCategoryChart]), a monthly spending bar chart
+ * ([MonthlyBarChart]), and a top-merchants summary.
+ *
+ * Adapts to the window layout via [LocalAdaptiveLayoutInfo], presenting the charts side by side
+ * and merchants in a two-column grid when `gridColumns >= 2`, or stacking them vertically on
+ * compact screens.
+ *
+ * @param viewModel The [AnalyticsViewModel] supplying aggregated metrics via
+ * [AnalyticsViewModel.analyticsData].
+ * @param onNavigateToSettings Optional callback invoked when the settings icon is tapped; when
+ * `null`, the settings button is not shown.
+ */
 @Composable
 fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
@@ -277,6 +291,14 @@ fun AnalyticsScreen(
     }
 }
 
+/**
+ * Compact tile displaying a single merchant's name, transaction count, and formatted total spend,
+ * used in the two-column top merchants grid on wide displays.
+ *
+ * @param merchant Aggregated merchant spending data to render.
+ * @param currencyCode ISO currency code used to format [MerchantSpend.totalAmount].
+ * @param modifier Optional [Modifier] applied to the tile container.
+ */
 @Composable
 private fun MerchantStatTile(
     merchant: MerchantSpend,

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
+/** Brand Material 3 dark color scheme built from SpentFlow emerald, electric blue, and slate tokens. */
 private val DarkColorScheme = darkColorScheme(
     primary = EmeraldPrimary,
     onPrimary = Color.Black,
@@ -33,6 +34,7 @@ private val DarkColorScheme = darkColorScheme(
     error = CoralWarning
 )
 
+/** Brand Material 3 light color scheme built from SpentFlow emerald, electric blue, and light slate tokens. */
 private val LightColorScheme = lightColorScheme(
     primary = EmeraldDark,
     onPrimary = Color.White,
@@ -49,12 +51,27 @@ private val LightColorScheme = lightColorScheme(
     error = CoralWarning
 )
 
+/**
+ * Unwraps nested [ContextWrapper] instances tail-recursively to locate the host [Activity],
+ * returning `null` if this [Context] is not backed by an Activity (e.g. an Application context).
+ */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
 
+/**
+ * Root Material 3 theme for SpentFlow, configuring color scheme, typography, and edge-to-edge
+ * system bar icon contrast.
+ *
+ * On Android 12 (API 31) and above, Material You dynamic colors are used when [dynamicColor] is
+ * enabled; otherwise the custom SpentFlow light or dark palette is applied.
+ *
+ * @param darkTheme Whether to render in dark mode; defaults to the system dark theme setting.
+ * @param dynamicColor Whether to opt into Android 12+ wallpaper-derived dynamic color schemes.
+ * @param content Composable hierarchy wrapped in this theme.
+ */
 @Composable
 fun ExpenseTrackerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

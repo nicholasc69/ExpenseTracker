@@ -13,20 +13,58 @@ import com.spentflow.tracker.data.local.entity.ExpenseEntity
 import com.spentflow.tracker.data.local.entity.ReportEntity
 import com.spentflow.tracker.data.local.entity.TripEntity
 
+/**
+ * Room persistence database for SpentFlow (schema version 4).
+ *
+ * Stores local records for [ExpenseEntity], [ReportEntity], and [TripEntity] in the
+ * `spentflow_tracker.db` SQLite file with schema export enabled. Access the singleton
+ * instance via [AppDatabase.getDatabase].
+ */
 @Database(
     entities = [ExpenseEntity::class, ReportEntity::class, TripEntity::class],
     version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
+    /**
+     * Provides the Data Access Object for expense persistence operations.
+     *
+     * @return The [ExpenseDao] bound to this database.
+     */
     abstract fun expenseDao(): ExpenseDao
+
+    /**
+     * Provides the Data Access Object for expense report persistence operations.
+     *
+     * @return The [ReportDao] bound to this database.
+     */
     abstract fun reportDao(): ReportDao
+
+    /**
+     * Provides the Data Access Object for trip persistence operations.
+     *
+     * @return The [TripDao] bound to this database.
+     */
     abstract fun tripDao(): TripDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        /**
+         * Room migration upgrading the database schema from version 3 to version 4.
+         *
+         * Performs three schema updates:
+         * 1. Adds the nullable `customExchangeRateHomeCurrency` column and a `startDate`
+         *    index to the `trips` table.
+         * 2. Rebuilds the `reports` table with a foreign key to `trips(id)` (`ON DELETE SET NULL`),
+         *    normalizes legacy `DRAFT` statuses to `SAVED`, clears orphaned `tripId` references,
+         *    and adds indices on `createdAt`, `(status, createdAt)`, and `tripId`.
+         * 3. Rebuilds the `expenses` table with foreign keys to `reports(id)` and `trips(id)`
+         *    (`ON DELETE SET NULL`), clears orphaned `reportId`/`tripId` references, and adds
+         *    indices on `reportId`, `tripId`, `date`, `(reportId, date)`, `(tripId, date)`,
+         *    `category`, and `isReimbursable`.
+         */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // 1. Add customExchangeRateHomeCurrency column and startDate index to trips
@@ -126,6 +164,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Returns the process-wide singleton [AppDatabase] instance, creating it lazily if needed.
+         *
+         * Uses double-checked locking to guarantee thread-safe initialization with
+         * `context.applicationContext` and registers [MIGRATION_3_4].
+         *
+         * @param context Any Android [Context]; its application context is retained.
+         * @return The initialized [AppDatabase] singleton.
+         */
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(

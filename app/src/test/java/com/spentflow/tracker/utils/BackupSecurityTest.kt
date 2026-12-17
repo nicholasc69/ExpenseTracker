@@ -8,8 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
+/**
+ * Security unit tests covering [BackupCrypto] authenticated encryption and [BackupManager]
+ * schema validation, foreign-key sanitization, and receipt URI path-traversal protection.
+ */
 class BackupSecurityTest {
 
+    /** Verifies AES-GCM backup encryption round-trips with the right passphrase and fails on a wrong passphrase. */
     @Test
     fun testEncryptedBackupRoundTripAndWrongPassphraseRejection() {
         val sampleJson = """{"version":2,"trips":[],"reports":[],"expenses":[]}"""
@@ -30,6 +35,7 @@ class BackupSecurityTest {
         assertTrue("Decryption with wrong passphrase must fail", failed)
     }
 
+    /** Verifies malformed, unrelated, or unsupported-version JSON payloads are rejected safely. */
     @Test
     fun testEmptyOrUnrelatedJsonIsRejectedWithoutWipingDatabase() {
         assertNull(BackupManager.parseAndValidateBackup("{}", null))
@@ -37,6 +43,7 @@ class BackupSecurityTest {
         assertNull(BackupManager.parseAndValidateBackup("""{"version":99,"trips":[],"reports":[],"expenses":[]}""", null))
     }
 
+    /** Verifies explicit JSON nulls and dangling foreign keys are preserved as null rather than coerced to invalid values. */
     @Test
     fun testExplicitNullForeignKeysAndCustomRatesDoNotBecomeZeroOrNaN() {
         val json = """
@@ -106,6 +113,7 @@ class BackupSecurityTest {
         assertNull(parsed.expenses.first().receiptOcrConfidence)
     }
 
+    /** Verifies [BackupManager.isSafeReceiptUri] allows only canonical files under the app receipts directory. */
     @Test
     fun testUntrustedReceiptUrisAreRejected() {
         val tempDir = File(System.getProperty("java.io.tmpdir"), "spentflow_test_receipts").apply { mkdirs() }
@@ -118,6 +126,7 @@ class BackupSecurityTest {
         assertFalse(BackupManager.isSafeReceiptUri("file://${tempDir.absolutePath}/../databases/spentflow_tracker.db", tempDir))
     }
 
+    /** Verifies backup payloads containing negative expense amounts are rejected during validation. */
     @Test
     fun testNegativeOrInvalidAmountIsRejected() {
         val badJson = """

@@ -17,6 +17,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Fetches, caches, and observes USD-based currency exchange rates from `open.er-api.com`.
+ *
+ * Thread safety and storage design:
+ * - In-memory reads go through a lock-free [ConcurrentHashMap] (`memoryRates`).
+ * - Network refreshes are serialized with a coroutine [Mutex] and bounded to [MAX_RESPONSE_BYTES] (512 KB).
+ * - Rates are persisted in `exchange_rates_cache` `SharedPreferences` as stringified [Double] values
+ *   (`rate_str_<CODE>`) to preserve precision, with backwards-compatible read support for legacy
+ *   `Float` entries (`rate_<CODE>`).
+ * - Reactive UI observers can collect [rateSyncSignal] and [lastUpdateTimestamp].
+ */
 object ExchangeRateApi {
 
     private const val TAG = "ExchangeRateApi"
@@ -34,13 +45,21 @@ object ExchangeRateApi {
     private var isHydrated: Boolean = false
 
     private val _rateSyncSignal = MutableStateFlow(0L)
+    /** Emits the latest sync epoch timestamp whenever rates are hydrated from disk or refreshed from the network. */
     val rateSyncSignal: StateFlow<Long> = _rateSyncSignal.asStateFlow()
 
     private val _lastUpdateTimestamp = MutableStateFlow(0L)
+    /** Emits the epoch millisecond timestamp of the last successful exchange-rate fetch, or `0L` if never synced. */
     val lastUpdateTimestamp: StateFlow<Long> = _lastUpdateTimestamp.asStateFlow()
 
     /**
-     * Loads persisted exchange rates into the in-memory cache (call from a background thread).
+     * Loads persisted exchange rates from `SharedPreferences` into the in-memory cache.
+     *
+     * Should be invoked from a background thread during startup. Prefers precision-preserving
+     * string entries (`rate_str_*`) and only falls back to legacy float entries (`rate_*`) when
+     * no string entry exists for that currency code. Updates [lastUpdateTimestamp] and [rateSyncSignal].
+     *
+     * @param context Context used to open the application's `exchange_rates_cache` preferences.
      */
     fun hydrateFromPrefs(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -71,6 +90,18 @@ object ExchangeRateApi {
         isHydrated = true
     }
 
+    /**
+     * Fetches the latest USD-based exchange rates from `open.er-api.com` on [Dispatchers.IO],
+     * validates them, persists them to `SharedPreferences`, and updates the in-memory cache.
+     *
+     * Concurrent calls are serialized via [fetchMutex]. Only 3-letter currency codes with finite,
+     * strictly positive rates are accepted. Uses 8-second connect/read timeouts and enforces
+     * [MAX_RESPONSE_BYTES] via [readBoundedResponse].
+     *
+     * @param context Context used to persist the refreshed rates.
+     * @return `true` if a valid non-empty rate table was fetched and cached, or `false` on HTTP,
+     *   parsing, size-limit, or network failure.
+     */
     suspend fun fetchAndCacheLatestRates(context: Context): Boolean = withContext(Dispatchers.IO) {
         fetchMutex.withLock {
             var connection: HttpURLConnection? = null
@@ -131,12 +162,23 @@ object ExchangeRateApi {
     }
 
     /**
-     * Pure in-memory rate lookup (thread-safe, zero SharedPreferences I/O).
+     * Performs a pure, lock-free in-memory rate lookup with zero `SharedPreferences` I/O.
+     *
+     * @param currencyCode Three-letter ISO 4217 currency code (case-insensitive).
+     * @return Finite positive units of [currencyCode] per 1 USD, or `null` if not cached in memory.
      */
     fun getRate(currencyCode: String): Double? {
         return memoryRates[currencyCode.trim().uppercase()]?.takeIf { it.isFinite() && it > 0.0 }
     }
 
+    /**
+     * Returns the cached exchange rate for [currencyCode], lazily hydrating from `SharedPreferences`
+     * on first access if [hydrateFromPrefs] has not yet run.
+     *
+     * @param context Context used for lazy preference hydration if needed.
+     * @param currencyCode Three-letter ISO 4217 currency code (case-insensitive).
+     * @return Cached units of [currencyCode] per 1 USD, or `null` if unavailable.
+     */
     fun getCachedRate(context: Context, currencyCode: String): Double? {
         val code = currencyCode.trim().uppercase()
         memoryRates[code]?.let { return it }
@@ -146,6 +188,13 @@ object ExchangeRateApi {
         return memoryRates[code]
     }
 
+    /**
+     * Returns the epoch millisecond timestamp of the last successful exchange-rate refresh,
+     * lazily hydrating from `SharedPreferences` if needed.
+     *
+     * @param context Context used for lazy preference hydration if needed.
+     * @return Last sync timestamp in epoch milliseconds, or `0L` if rates have never been synced.
+     */
     fun getLastUpdateTimestamp(context: Context): Long {
         if (!isHydrated) {
             hydrateFromPrefs(context)
@@ -153,6 +202,12 @@ object ExchangeRateApi {
         return _lastUpdateTimestamp.value
     }
 
+    /**
+     * Test-only helper that replaces the in-memory rate map with [rates] (keeping only finite
+     * positive entries) and marks the cache as hydrated.
+     *
+     * @param rates Map of currency codes to USD-based exchange rates.
+     */
     internal fun setMemoryRatesForTest(rates: Map<String, Double>) {
         memoryRates.clear()
         rates.forEach { (k, v) ->
@@ -163,11 +218,20 @@ object ExchangeRateApi {
         isHydrated = true
     }
 
+    /**
+     * Test-only helper that clears all in-memory rates and resets the hydration flag.
+     */
     internal fun clearMemoryRatesForTest() {
         memoryRates.clear()
         isHydrated = false
     }
 
+    /**
+     * Reads the UTF-8 response body from [connection] up to [MAX_RESPONSE_BYTES] (512 KB).
+     *
+     * @param connection Open [HttpURLConnection] whose input stream will be read and closed.
+     * @return Decoded UTF-8 response body, or `null` if the response exceeds [MAX_RESPONSE_BYTES].
+     */
     private fun readBoundedResponse(connection: HttpURLConnection): String? {
         return connection.inputStream.use { input ->
             val buffer = ByteArray(4096)

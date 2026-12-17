@@ -17,6 +17,15 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/**
+ * Immutable UI state snapshot for the business trips list and detail screens.
+ *
+ * @property trips Unfiltered list of all persisted business trips.
+ * @property filteredTrips Trips filtered by [selectedStatusFilter] for display.
+ * @property selectedStatusFilter Active [TripStatus] filter, or `null` when showing all trips.
+ * @property homeCurrency User's ISO 4217 home currency code used for converted trip totals.
+ * @property isLoading `true` while initial trip data is being loaded from the repository.
+ */
 data class TripListUiState(
     val trips: List<Trip> = emptyList(),
     val filteredTrips: List<Trip> = emptyList(),
@@ -25,6 +34,14 @@ data class TripListUiState(
     val isLoading: Boolean = false
 )
 
+/**
+ * ViewModel managing business trip listing, status filtering, creation, deletion, custom exchange
+ * rate overrides, and generating expense reports from trip receipts.
+ *
+ * @param tripRepository Repository providing reactive trip streams and trip persistence operations.
+ * @param expenseRepository Repository supplying the current home currency preference.
+ * @param reportRepository Repository used when generating an expense report from a trip.
+ */
 class TripViewModel(
     private val tripRepository: TripRepository,
     private val expenseRepository: ExpenseRepository,
@@ -33,6 +50,10 @@ class TripViewModel(
 
     private val statusFilterState = MutableStateFlow<TripStatus?>(null)
 
+    /**
+     * Reactive UI state combining persisted trips, active [TripStatus] filter, home currency, and
+     * exchange rate sync updates so converted trip totals recalculate automatically.
+     */
     val uiState: StateFlow<TripListUiState> = combine(
         tripRepository.allTrips,
         statusFilterState,
@@ -60,10 +81,30 @@ class TripViewModel(
             initialValue = TripListUiState(isLoading = true)
         )
 
+    /**
+     * Updates the active [TripStatus] filter applied to [TripListUiState.filteredTrips].
+     *
+     * @param status Status to filter by, or `null` to display all trips.
+     */
     fun onStatusFilterChanged(status: TripStatus?) {
         statusFilterState.value = status
     }
 
+    /**
+     * Creates and persists a new business trip.
+     *
+     * When [customExchangeRate] is provided, snapshots the current home currency alongside the rate
+     * so conversions remain anchored to that target currency.
+     *
+     * @param destination City or country name for the trip.
+     * @param purpose Optional business purpose or description for the trip.
+     * @param startDate Trip start timestamp in epoch milliseconds.
+     * @param endDate Trip end timestamp in epoch milliseconds.
+     * @param currency ISO 4217 currency code for the trip's local expenses.
+     * @param status Initial [TripStatus] of the trip.
+     * @param customExchangeRate Optional fixed conversion rate to the user's home currency.
+     * @param onCreated Callback invoked with the newly created trip ID, or `null` if creation failed.
+     */
     fun createTrip(
         destination: String,
         purpose: String,
@@ -91,12 +132,26 @@ class TripViewModel(
         }
     }
 
+    /**
+     * Deletes the business trip identified by [tripId].
+     *
+     * @param tripId Identifier of the trip to remove.
+     */
     fun deleteTrip(tripId: Long) {
         viewModelScope.launch {
             tripRepository.deleteTrip(tripId)
         }
     }
 
+    /**
+     * Updates or clears the custom exchange rate for [trip].
+     *
+     * Non-positive or non-finite values are sanitized to `null`, resetting the trip to live market
+     * exchange rates and clearing the stored anchor home currency.
+     *
+     * @param trip Existing trip to update.
+     * @param customRate New positive conversion rate to the current home currency, or `null` to reset.
+     */
     fun updateTripExchangeRate(trip: Trip, customRate: Double?) {
         viewModelScope.launch {
             val validRate = customRate?.takeIf { it.isFinite() && it > 0.0 }
@@ -111,6 +166,12 @@ class TripViewModel(
         }
     }
 
+    /**
+     * Creates a new expense report linked to [trip] and pre-populated with all of its attached expenses.
+     *
+     * @param trip Source business trip providing title metadata, currency, and expense IDs.
+     * @param onReportCreated Callback invoked with the created report ID, or `null` if creation failed.
+     */
     fun createReportFromTrip(trip: Trip, onReportCreated: (Long?) -> Unit) {
         viewModelScope.launch {
             val reportId = runCatching {

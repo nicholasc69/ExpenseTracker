@@ -26,6 +26,19 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 
+/**
+ * Offline on-device receipt OCR engine built on ML Kit Latin Text Recognition.
+ *
+ * Processing pipeline:
+ * 1. Decodes each receipt image via [CameraCaptureHelper.decodeBitmapForOcr] (falling back to
+ *    [InputImage.fromFilePath]) and runs resilient multi-pass recognition ([recognizeBitmapResilient]):
+ *    upright -> metadata rotations (`90°`, `270°`, `180°`) -> grayscale contrast enhancement for faded thermal paper.
+ * 2. Reconstructs horizontal visual rows from ML Kit bounding boxes ([reconstructVisualLines])
+ *    so left-column labels and right-column amounts stay paired on the same line.
+ * 3. Extracts merchant name, currency (word-boundary ISO codes before symbols), grand total
+ *    (3-tier keyword hierarchy excluding subtotals/tax/change), transaction date (ISO, textual,
+ *    and DMY/MDY formats), category, and payment method via deterministic heuristics.
+ */
 object MlKitReceiptScanner {
 
     private const val TAG = "MlKitReceiptScanner"
@@ -33,6 +46,16 @@ object MlKitReceiptScanner {
     private const val OCR_TIMEOUT_MS = 20_000L
     private const val MIN_GOOD_TEXT_ALNUM_CHARS = 18
 
+    /**
+     * Bounding-box representation of a single ML Kit recognized line used for row clustering in
+     * [reconstructVisualLines].
+     *
+     * @property text Trimmed text content of the line.
+     * @property left Left bounding-box coordinate in image pixels.
+     * @property top Top bounding-box coordinate in image pixels.
+     * @property right Right bounding-box coordinate in image pixels.
+     * @property bottom Bottom bounding-box coordinate in image pixels.
+     */
     internal data class PositionedLine(
         val text: String,
         val left: Int,
@@ -40,10 +63,23 @@ object MlKitReceiptScanner {
         val right: Int,
         val bottom: Int
     ) {
+        /** Bounding-box height in pixels, clamped to at least `1` to prevent division by zero. */
         val height: Int get() = (bottom - top).coerceAtLeast(1)
+        /** Vertical midpoint coordinate of the bounding box in pixels. */
         val centerY: Float get() = (top + bottom) / 2f
     }
 
+    /**
+     * Structured receipt fields parsed from OCR lines by [parseReceiptText].
+     *
+     * @property merchantName Best-effort merchant name, or empty string if undetected.
+     * @property amount Extracted grand total rounded to 2 decimal places, or `0.0` if undetected.
+     * @property currency Detected or fallback 3-letter ISO 4217 currency code.
+     * @property category Keyword-inferred [ExpenseCategory].
+     * @property paymentMethod Keyword-inferred [PaymentMethod].
+     * @property extractedDateMillis Parsed receipt date at local noon in epoch milliseconds, or `null`.
+     * @property confidenceScore Heuristic extraction confidence score in `0.20f..0.90f`.
+     */
     internal data class ParsedReceipt(
         val merchantName: String,
         val amount: Double,
@@ -134,12 +170,34 @@ object MlKitReceiptScanner {
         """(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2}|\d{2})\b"""
     )
 
+    /**
+     * Scans a single receipt image on-device with ML Kit Text Recognition.
+     *
+     * @param context Context used to decode [imageUri] and read default currency preferences.
+     * @param imageUri Receipt photo URI (`content://` or `file://`).
+     * @param defaultCurrency Optional 3-letter ISO currency code fallback.
+     * @return Extracted [OcrScanResult] tagged with `"On-Device ML Kit"`.
+     */
     suspend fun scanReceiptOnDevice(
         context: Context,
         imageUri: Uri,
         defaultCurrency: String? = null
     ): OcrScanResult = scanReceiptOnDevice(context, listOf(imageUri), defaultCurrency)
 
+    /**
+     * Scans one or more receipt images on-device on [Dispatchers.IO] using a scoped ML Kit
+     * [TextRecognizer] (always closed via `.use`).
+     *
+     * For each URI, attempts [CameraCaptureHelper.decodeBitmapForOcr] + [recognizeBitmapResilient],
+     * falling back to [InputImage.fromFilePath] if bitmap decoding returns `null`. If an OCR pass
+     * times out, bitmap recycling is intentionally skipped so native ML Kit cannot read freed
+     * pixel memory. Combines visual lines across all pages and parses them via [parseReceiptText].
+     *
+     * @param context Context used to decode images and resolve default currency preferences.
+     * @param imageUris Ordered list of receipt image URIs.
+     * @param defaultCurrency Optional 3-letter ISO currency code fallback.
+     * @return Extracted [OcrScanResult], including partial-extraction warnings or failure messages.
+     */
     suspend fun scanReceiptOnDevice(
         context: Context,
         imageUris: List<Uri>,
@@ -256,6 +314,19 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Runs up to three progressive OCR passes on [bitmap] and returns the highest-scoring [Text]:
+     * 1. Upright (`0°`), assuming EXIF orientation was normalized during decode.
+     * 2. Metadata rotations (`90°`, `270°`, `180°`) with zero bitmap copies if Pass 1 scored below
+     *    [MIN_GOOD_TEXT_ALNUM_CHARS] (stops early once score reaches `2 * MIN_GOOD_TEXT_ALNUM_CHARS`).
+     * 3. Grayscale contrast-enhanced copy via [CameraCaptureHelper.enhanceReceiptContrast] if text
+     *    is still weak (e.g. faded thermal receipts), skipping recycle on timeout to protect native memory.
+     *
+     * @param recognizer Active ML Kit [TextRecognizer].
+     * @param bitmap Upright decoded receipt bitmap.
+     * @return Highest-scoring ML Kit [Text] result, or `null` if recognition produced nothing.
+     * @throws kotlinx.coroutines.TimeoutCancellationException if an OCR pass exceeds [OCR_TIMEOUT_MS].
+     */
     private suspend fun recognizeBitmapResilient(
         recognizer: TextRecognizer,
         bitmap: Bitmap
@@ -320,6 +391,16 @@ object MlKitReceiptScanner {
         return bestResult
     }
 
+    /**
+     * Executes a single ML Kit OCR pass on [bitmap] with metadata rotation [rotationDegrees],
+     * bounded by [OCR_TIMEOUT_MS] (20 seconds).
+     *
+     * @param recognizer Active ML Kit [TextRecognizer].
+     * @param bitmap Source bitmap to inspect.
+     * @param rotationDegrees Clockwise rotation metadata (`0`, `90`, `180`, or `270`).
+     * @return Recognized ML Kit [Text].
+     * @throws kotlinx.coroutines.TimeoutCancellationException if recognition does not finish in time.
+     */
     private suspend fun runOcrPass(
         recognizer: TextRecognizer,
         bitmap: Bitmap,
@@ -331,6 +412,15 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Computes a heuristic quality score for an OCR pass to select the best orientation/enhancement.
+     *
+     * Combines the alphanumeric character count with bonuses for detecting a decimal amount (`+20`)
+     * and a recognized total keyword (`+25`).
+     *
+     * @param text ML Kit recognition result to evaluate.
+     * @return Non-negative heuristic quality score (`0` for null or blank text).
+     */
     private fun scoreRecognizedText(text: Text?): Int {
         if (text == null || text.text.isBlank()) return 0
         val raw = text.text
@@ -340,6 +430,14 @@ object MlKitReceiptScanner {
         return alnumCount + (if (hasDecimalAmount) 20 else 0) + (if (hasTotalKeyword) 25 else 0)
     }
 
+    /**
+     * Extracts [PositionedLine] items from ML Kit's block/line bounding boxes and merges them into
+     * visual rows via [reconstructVisualLines], falling back to plain newline splitting when no
+     * bounding boxes are available.
+     *
+     * @param result ML Kit [Text] recognition output.
+     * @return Ordered list of reconstructed non-blank receipt lines.
+     */
     private fun extractVisualLines(result: Text): List<String> {
         val positioned = mutableListOf<PositionedLine>()
         for (block in result.textBlocks) {
@@ -371,6 +469,14 @@ object MlKitReceiptScanner {
      * Reconstructs visual horizontal rows from ML Kit bounding boxes so left-column labels
      * (e.g. `TOTAL`) and right-column amounts (e.g. `R 249.99`) emitted in separate text blocks
      * are re-paired onto the same line.
+     *
+     * Lines are greedily clustered into the nearest existing row whose vertical center distance is
+     * within `max(10px, 0.55 * minHeight)` or whose vertical bounding-box overlap is at least `45%`.
+     * Rows are ordered top-to-bottom by average `centerY`, with items within each row ordered
+     * left-to-right and joined by double spaces.
+     *
+     * @param positionedLines Raw bounding-boxed text lines from ML Kit.
+     * @return Visually ordered, non-blank horizontal row strings.
      */
     internal fun reconstructVisualLines(positionedLines: List<PositionedLine>): List<String> {
         if (positionedLines.isEmpty()) return emptyList()
@@ -417,6 +523,15 @@ object MlKitReceiptScanner {
             .filter { it.isNotBlank() }
     }
 
+    /**
+     * Parses cleaned visual receipt lines into structured expense fields and assigns a heuristic
+     * confidence score (`0.90f` for merchant + amount + date, `0.84f` for merchant + amount,
+     * `0.55f` for either alone, `0.20f` for neither).
+     *
+     * @param lines Ordered visual receipt text lines.
+     * @param defaultCurrency Fallback 3-letter ISO currency code (normalized to `"USD"` if invalid).
+     * @return [ParsedReceipt] containing all extracted and inferred fields.
+     */
     internal fun parseReceiptText(
         lines: List<String>,
         defaultCurrency: String = "USD"
@@ -451,6 +566,16 @@ object MlKitReceiptScanner {
         )
     }
 
+    /**
+     * Extracts the merchant/vendor name from the top of the receipt.
+     *
+     * Evaluates up to the first 12 lines through [cleanMerchantCandidate] (capping output at 60
+     * characters) and falls back to the first line containing at least two letters if all header
+     * lines are filtered out.
+     *
+     * @param lines Non-blank receipt lines ordered top-to-bottom.
+     * @return Cleaned merchant name (max 60 characters), or empty string if none found.
+     */
     internal fun extractMerchant(lines: List<String>): String {
         val candidates = lines.take(12)
         for (line in candidates) {
@@ -466,6 +591,16 @@ object MlKitReceiptScanner {
             .orEmpty()
     }
 
+    /**
+     * Filters and normalizes a single candidate header line as a potential merchant name.
+     *
+     * Rejects boilerplate receipt headers, greetings, phone/tax IDs, URLs/emails, street addresses,
+     * standalone dates or amounts, and digit-heavy lines; strips border punctuation and collapses
+     * whitespace.
+     *
+     * @param rawLine Candidate header line.
+     * @return Cleaned merchant string with at least 2 letters, or `null` if rejected.
+     */
     private fun cleanMerchantCandidate(rawLine: String): String? {
         val trimmed = rawLine.trim()
         if (trimmed.length < 2) return null
@@ -496,6 +631,14 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Convenience entry point that extracts both the grand total amount and currency code.
+     *
+     * @param rawText Full newline-joined receipt text used for currency detection.
+     * @param lines Ordered visual receipt lines used for total-amount extraction.
+     * @param defaultCurrency Fallback 3-letter ISO currency code.
+     * @return Pair of `(roundedAmount, isoCurrencyCode)`.
+     */
     internal fun extractAmountAndCurrency(
         rawText: String,
         lines: List<String>,
@@ -506,6 +649,18 @@ object MlKitReceiptScanner {
         return Pair(amount, currency)
     }
 
+    /**
+     * Detects the receipt's 3-letter ISO 4217 currency code from [rawText].
+     *
+     * Checks explicit word-bounded ISO codes first (preventing false substring matches like
+     * `"AVOCADO"` -> `CAD` or `"EUROPEAN"` -> `EUR`), then checks unambiguous symbols and compound
+     * dollar prefixes (`R$`, `C$`, `A$`, `NZ$`, `S$`, `US$`) before South African `R <amount>`
+     * ([ZAR_SYMBOL_REGEX]) and bare `$`.
+     *
+     * @param rawText Full extracted receipt text.
+     * @param defaultCurrency Fallback currency returned when no currency indicator is detected.
+     * @return Detected 3-letter ISO currency code, or [defaultCurrency].
+     */
     internal fun detectCurrency(rawText: String, defaultCurrency: String = "USD"): String {
         // 1. Explicit ISO 4217 currency codes with strict word boundaries
         for ((code, regex) in ISO_CURRENCY_REGEXES) {
@@ -530,6 +685,21 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Extracts the final grand total paid from [lines] using a 3-tier labeled keyword hierarchy:
+     * - **Tier 1** ([TIER1_TOTAL_REGEX]): Explicit final totals (`GRAND TOTAL`, `TOTAL DUE`, `AMOUNT PAYABLE`, `TOTAL INCL VAT`).
+     * - **Tier 2** ([TIER2_TOTAL_REGEX]): Generic totals (`TOTAL`, `AMOUNT PAID`, `BALANCE`).
+     * - **Tier 3** ([TIER3_PAYMENT_REGEX]): Card/payment settlement lines (`VISA`, `EFT`, `PAID`, etc.).
+     *
+     * Excludes subtotals, discounts, loyalty points, tendered cash/change, item counts, IDs, and
+     * pure tax lines (except `TOTAL INCL VAT/TAX`). Supports split-line label + standalone-amount
+     * layouts and keeps the *last* match in each tier because final totals appear near the bottom.
+     * Falls back to the largest plausible monetary value (`< 1,000,000.0`), preferring
+     * currency-prefixed amounts over bare decimals.
+     *
+     * @param lines Ordered visual receipt lines.
+     * @return Grand total rounded to 2 decimal places via [CurrencyUtils.roundMoney], or `0.0` if none found.
+     */
     private fun extractTotalAmount(lines: List<String>): Double {
         var tier1Amount: Double? = null
         var tier2Amount: Double? = null
@@ -606,6 +776,16 @@ object MlKitReceiptScanner {
         return CurrencyUtils.roundMoney(bestFallback)
     }
 
+    /**
+     * Extracts all plausible monetary amounts in `(0.0, 1_000_000.0)` from a single receipt [line].
+     *
+     * Strips inline date tokens first to avoid confusing dotted dates (e.g. `20.11`) with prices,
+     * preferring currency-prefixed amounts before falling back to bare decimal amounts.
+     *
+     * @param line Single visual receipt line.
+     * @param allowWholeNumbersWithCurrency Whether integer currency-prefixed amounts (e.g. `R120`) are accepted.
+     * @return List of parsed amounts in left-to-right order.
+     */
     private fun extractAmountsFromLine(line: String, allowWholeNumbersWithCurrency: Boolean): List<Double> {
         val sanitized = DATE_LINE_REGEX.replace(line, " ")
         val results = mutableListOf<Double>()
@@ -630,6 +810,15 @@ object MlKitReceiptScanner {
         return results
     }
 
+    /**
+     * Parses a localized monetary number string into a [Double].
+     *
+     * Handles space and non-breaking-space (`\u00A0`) thousands separators, European decimal commas
+     * (`1.249,99` and `249,99`), and US/UK/South African decimal dots (`1,249.99` and `249.99`).
+     *
+     * @param raw Raw numeric token extracted by regex.
+     * @return Parsed [Double], or `null` if [raw] is blank or unparseable.
+     */
     internal fun parseLocalizedNumber(raw: String?): Double? {
         if (raw.isNullOrBlank()) return null
         val cleaned = raw.trim().replace("\u00A0", " ").replace(" ", "")
@@ -661,6 +850,16 @@ object MlKitReceiptScanner {
         return normalized.toDoubleOrNull()
     }
 
+    /**
+     * Scans [lines] for a valid receipt transaction date across ISO (`YYYY-MM-DD`), textual DMY
+     * (`20 Nov 2026`), textual MDY (`Nov 20, 2026`), and numeric DMY/MDY formats.
+     *
+     * For ambiguous numeric dates (`XX/YY/ZZZZ`), prefers international `DD/MM/YYYY` and switches
+     * to `MM/DD/YYYY` when the second component exceeds 12. Accepts only years in `2015..(currentYear + 1)`.
+     *
+     * @param lines Ordered visual receipt lines.
+     * @return First valid date found as local-noon epoch milliseconds, or `null` if none matched.
+     */
     internal fun extractReceiptDate(lines: List<String>): Long? {
         val maxYear = LocalDate.now().year + 1
 
@@ -704,6 +903,15 @@ object MlKitReceiptScanner {
         return null
     }
 
+    /**
+     * Parses a strict ISO-8601 local date string (`YYYY-MM-DD`) into local-noon epoch milliseconds
+     * if its year falls within `2015..(currentYear + 1)`.
+     *
+     * Shared with [GeminiReceiptScanner] for consistent date normalization across OCR backends.
+     *
+     * @param rawDate Candidate `YYYY-MM-DD` date string.
+     * @return Epoch milliseconds at `12:00` local time, or `null` if blank, malformed, or out of range.
+     */
     internal fun parseIsoDateToMillis(rawDate: String?): Long? {
         if (rawDate.isNullOrBlank()) return null
         val trimmed = rawDate.trim()
@@ -718,6 +926,12 @@ object MlKitReceiptScanner {
         }.getOrNull()
     }
 
+    /**
+     * Normalizes a 2-digit (`15..99` -> `2015..2099`) or 4-digit (`2015..2099`) year token.
+     *
+     * @param rawYear Parsed year integer.
+     * @return Normalized 4-digit year, or `null` if out of supported range.
+     */
     private fun normalizeYear(rawYear: Int?): Int? {
         if (rawYear == null) return null
         return when {
@@ -727,6 +941,12 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Maps an English month name or 3-letter abbreviation (`"Jan"`..`"Dec"`) to its 1-based month number.
+     *
+     * @param monthStr Month token matched from receipt text.
+     * @return Month index `1..12`, or `null` if unrecognized.
+     */
     private fun parseMonthAbbreviation(monthStr: String): Int? {
         return when (monthStr.lowercase(Locale.US).take(3)) {
             "jan" -> 1
@@ -745,6 +965,17 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Validates calendar components (`year in 2015..maxYear`, valid month/day via [LocalDate.of])
+     * and converts them to epoch milliseconds at `12:00` in [ZoneId.systemDefault] to avoid
+     * midnight DST boundary drift.
+     *
+     * @param year Four-digit year.
+     * @param month Month of year (`1..12`).
+     * @param day Day of month (`1..31`).
+     * @param maxYear Upper bound for acceptable years (`currentYear + 1`).
+     * @return Epoch milliseconds at local noon, or `null` for invalid calendar dates.
+     */
     private fun toValidEpochMillis(year: Int?, month: Int?, day: Int?, maxYear: Int): Long? {
         if (year == null || month == null || day == null) return null
         if (year !in 2015..maxYear || month !in 1..12 || day !in 1..31) return null
@@ -757,6 +988,14 @@ object MlKitReceiptScanner {
         }.getOrNull()
     }
 
+    /**
+     * Resolves the default 3-letter ISO currency code from [explicitDefault], falling back to
+     * `"home_currency"` in `"spentflow_prefs"` and finally `"USD"`.
+     *
+     * @param context Context used to read `"spentflow_prefs"`.
+     * @param explicitDefault Optional caller-specified currency override.
+     * @return Validated 3-letter uppercase ISO currency code known to [CurrencyData].
+     */
     private fun resolveDefaultCurrency(context: Context, explicitDefault: String?): String {
         val candidate = explicitDefault?.trim()?.uppercase()
         if (!candidate.isNullOrBlank() && CurrencyData.findCurrency(candidate) != null) {
@@ -772,6 +1011,15 @@ object MlKitReceiptScanner {
         }.getOrDefault("USD")
     }
 
+    /**
+     * Builds a standardized failed [OcrScanResult] carrying [uriStrings] and a user-facing [message]
+     * so users can still attach the photo and fill in details manually.
+     *
+     * @param uriStrings Original receipt URI strings.
+     * @param currency Fallback 3-letter ISO currency code.
+     * @param message User-facing diagnostic message.
+     * @return Failed [OcrScanResult] with `isSuccess = false` and `confidenceScore = 0f`.
+     */
     private fun emptyFailureResult(
         uriStrings: List<String>,
         currency: String,
@@ -793,6 +1041,13 @@ object MlKitReceiptScanner {
         )
     }
 
+    /**
+     * Suspends until this Google Play Services [Task] succeeds, fails, or is canceled, respecting
+     * coroutine cancellation.
+     *
+     * @return The resolved task result [T].
+     * @throws Exception if the underlying [Task] fails.
+     */
     private suspend fun <T> Task<T>.awaitCancellable(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { result ->
             if (cont.isActive) cont.resume(result)
@@ -805,6 +1060,14 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Infers an [ExpenseCategory] from case-insensitive merchant and line-item keywords in [rawText]
+     * (including global and South African retail, fuel, telecom, and cinema chains), defaulting to
+     * [ExpenseCategory.OTHER].
+     *
+     * @param rawText Combined receipt OCR text.
+     * @return Best-matching [ExpenseCategory].
+     */
     private fun inferCategory(rawText: String): ExpenseCategory {
         val text = rawText.lowercase(Locale.US)
         return when {
@@ -851,6 +1114,14 @@ object MlKitReceiptScanner {
         }
     }
 
+    /**
+     * Infers a [PaymentMethod] from payment settlement keywords in [rawText] (EFT/wire -> bank
+     * transfer, cash/change due -> cash, corporate/company/business card -> corporate card),
+     * defaulting to [PaymentMethod.PERSONAL_CARD].
+     *
+     * @param rawText Combined receipt OCR text.
+     * @return Best-matching [PaymentMethod].
+     */
     private fun inferPaymentMethod(rawText: String): PaymentMethod {
         val text = rawText.lowercase(Locale.US)
         return when {

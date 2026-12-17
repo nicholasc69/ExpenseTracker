@@ -9,8 +9,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Unit tests for [CsvExporter] covering CSV formula-injection neutralization and multi-receipt reporting.
+ */
 class CsvExporterTest {
 
+    /** Verifies leading formula characters (`=`, `+`, `-`, `@`) in exported fields are neutralized. */
     @Test
     fun testCsvFormulaInjectionSanitization() {
         val maliciousExpense = Expense(
@@ -43,6 +47,7 @@ class CsvExporterTest {
         assertTrue("Notes should be sanitized", csvContent.contains("'=SUM(1+1)"))
     }
 
+    /** Verifies whitespace-prefixed, multiline, and currency-field formula bypass vectors are escaped. */
     @Test
     fun testCsvFormulaInjectionBypassVectorsAreNeutralized() {
         val bypassExpense = Expense(
@@ -71,6 +76,7 @@ class CsvExporterTest {
         assertFalse("Embedded newline must not forge raw formula row", csvContent.contains("\n=CMD"))
     }
 
+    /** Verifies expenses with multiple receipt photos are marked as having receipts attached in CSV output. */
     @Test
     fun testCsvExportWithMultipleReceiptPhotos() {
         val multiPhotoExpense = Expense(

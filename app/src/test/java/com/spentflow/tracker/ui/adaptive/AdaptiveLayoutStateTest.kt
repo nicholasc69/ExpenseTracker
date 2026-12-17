@@ -16,8 +16,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Unit tests for [AdaptiveLayoutInfo] calculations across foldable form factors (such as
+ * Galaxy Z Fold cover, unfolded portrait/landscape, tabletop, and book postures) as well as
+ * [OcrScanResultSaver] state continuity across fold configuration changes.
+ */
 class AdaptiveLayoutStateTest {
 
+    /** Verifies a compact 16:10 cover screen uses a compact bottom bar and single-pane layout. */
     @Test
     fun galaxyZFold8CoverScreen_16by10_usesCompactBottomBarAndSinglePane() {
         // 5.5" 16:10 WUXGA+ (1248 x 1972 px @ ~3.0x density -> ~416dp x 657dp)
@@ -35,6 +41,7 @@ class AdaptiveLayoutStateTest {
         assertEquals(FoldablePosture.Normal, info.posture)
     }
 
+    /** Verifies an unfolded 4:3 portrait inner screen uses a navigation rail, two-pane detail, and two columns. */
     @Test
     fun galaxyZFold8InnerPortrait_4by3_usesNavigationRailTwoPaneAndTwoColumns() {
         // 7.6" 4:3 QXGA+ (1848 x 2448 px @ 2.5x density -> ~739dp x 979dp)
@@ -60,6 +67,7 @@ class AdaptiveLayoutStateTest {
         assertEquals(FoldablePosture.Normal, info.posture)
     }
 
+    /** Verifies an unfolded 4:3 landscape inner screen resolves as expanded width with navigation rail and two panes. */
     @Test
     fun galaxyZFold8InnerLandscape_4by3_usesExpandedRailAndTwoPane() {
         // 7.6" 4:3 QXGA+ rotated (2448 x 1848 px @ 2.5x density -> ~979dp x 739dp)
@@ -77,6 +85,7 @@ class AdaptiveLayoutStateTest {
         assertTrue(info.isExpandedWidth)
     }
 
+    /** Verifies a half-opened horizontal hinge activates [FoldablePosture.Tabletop] and disables side-by-side panes. */
     @Test
     fun galaxyZFold8FlexTabletopMode_detectsTabletopPostureAndDisablesSideBySideListDetail() {
         // Half-opened horizontal hinge across 2448 x 1848 landscape inner screen
@@ -104,6 +113,7 @@ class AdaptiveLayoutStateTest {
         assertEquals(8.dp, posture.hingeHeightDp)
     }
 
+    /** Verifies a half-opened vertical hinge activates [FoldablePosture.Book] and preserves two-pane crease alignment. */
     @Test
     fun galaxyZFold8BookMode_detectsBookPostureAndPreservesTwoPaneCreaseAlignment() {
         // Half-opened vertical hinge across 1848 x 2448 portrait inner screen
@@ -131,6 +141,7 @@ class AdaptiveLayoutStateTest {
         assertEquals(3.2f, posture.hingeWidthDp.value, 0.01f)
     }
 
+    /** Verifies non-positive or non-finite display density values fall back safely without arithmetic errors. */
     @Test
     fun invalidZeroOrNaNDensity_fallsBackSafelyWithoutArithmeticFailure() {
         val fold = FoldFeatureSnapshot(
@@ -154,6 +165,7 @@ class AdaptiveLayoutStateTest {
         assertEquals(20.dp, posture.hingeHeightDp)
     }
 
+    /** Verifies [OcrScanResultSaver] preserves fields across save/restore and caps oversized raw OCR text. */
     @Test
     fun ocrScanResultSaver_roundTripsAndCapsOversizedTextForFoldContinuity() {
         val allowAllScope = SaverScope { true }

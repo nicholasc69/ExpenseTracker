@@ -10,8 +10,14 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Authenticated passphrase-based encryption (AES-256-GCM + PBKDF2WithHmacSHA256)
+ * Authenticated passphrase-based encryption (`AES-256-GCM` with `PBKDF2WithHmacSHA256`)
  * for optional encrypted SpentFlow backup exports.
+ *
+ * Security parameters:
+ * - Cipher: `AES/GCM/NoPadding` with a 256-bit key, random 12-byte (96-bit) IV, and 128-bit authentication tag.
+ * - KDF: `PBKDF2WithHmacSHA256` with a random 16-byte salt and `120_000` default iterations.
+ * - Envelope: Pretty-printed version-1 JSON object containing `format`, `version`, `kdf`, `iterations`,
+ *   and Base64-encoded `salt`, `iv`, and `ciphertext`.
  */
 object BackupCrypto {
 
@@ -24,6 +30,15 @@ object BackupCrypto {
     private const val IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
 
+    /**
+     * Checks whether [content] is a JSON envelope formatted by [encrypt].
+     *
+     * Performs a lightweight prefix check before parsing JSON and verifying the `format` marker.
+     *
+     * @param content Raw backup document text to inspect.
+     * @return `true` if [content] is a valid JSON object whose `format` equals `"spentflow-encrypted-backup"`,
+     *   or `false` otherwise.
+     */
     fun isEncryptedBackup(content: String): Boolean {
         val trimmed = content.trim()
         if (!trimmed.startsWith("{")) return false
@@ -35,6 +50,18 @@ object BackupCrypto {
         }
     }
 
+    /**
+     * Encrypts [plaintext] using a key derived from [passphrase] and wraps it in a versioned JSON envelope.
+     *
+     * Generates a fresh cryptographically strong random salt (16 bytes) and GCM IV (12 bytes) on
+     * every call via [SecureRandom].
+     *
+     * @param plaintext UTF-8 backup JSON string to encrypt.
+     * @param passphrase Non-empty user passphrase used to derive the 256-bit AES key.
+     * @return Pretty-printed JSON envelope containing KDF metadata and Base64-encoded salt, IV, and ciphertext.
+     * @throws IllegalArgumentException if [passphrase] is empty.
+     * @throws java.security.GeneralSecurityException if the underlying JCA cipher or KDF provider fails.
+     */
     fun encrypt(plaintext: String, passphrase: String): String {
         require(passphrase.isNotEmpty()) { "Passphrase cannot be empty" }
         val random = SecureRandom()
@@ -58,6 +85,21 @@ object BackupCrypto {
         }.toString(2)
     }
 
+    /**
+     * Decrypts and authenticates an encrypted backup envelope produced by [encrypt].
+     *
+     * Enforces that the envelope's `format` marker matches and that the KDF iteration count falls
+     * within the safe range `10_000..1_000_000` (preventing both weak-KDF downgrade and CPU DoS).
+     *
+     * @param envelopeJson JSON envelope string containing KDF parameters and Base64-encoded payload fields.
+     * @param passphrase Non-empty user passphrase matching the one used during encryption.
+     * @return Decrypted UTF-8 plaintext backup JSON.
+     * @throws IllegalArgumentException if [passphrase] is empty, the format marker is unrecognized,
+     *   the iteration count is out of bounds, or any Base64 field is malformed.
+     * @throws org.json.JSONException if [envelopeJson] is invalid JSON or missing required fields (`salt`, `iv`, `ciphertext`).
+     * @throws javax.crypto.AEADBadTagException if [passphrase] is incorrect or the ciphertext/IV was tampered with.
+     * @throws java.security.GeneralSecurityException if key derivation or decryption fails.
+     */
     fun decrypt(envelopeJson: String, passphrase: String): String {
         require(passphrase.isNotEmpty()) { "Passphrase is required to decrypt this backup" }
         val obj = JSONObject(envelopeJson)
@@ -77,6 +119,17 @@ object BackupCrypto {
         return String(plaintextBytes, Charsets.UTF_8)
     }
 
+    /**
+     * Derives a 256-bit AES [SecretKeySpec] from [password] and [salt] using `PBKDF2WithHmacSHA256`.
+     *
+     * Clears both the internal [PBEKeySpec] copy and the caller-supplied [password] character array
+     * in a `finally` block to minimize sensitive material lifetime in heap memory.
+     *
+     * @param password Mutable passphrase character array (zeroed out before returning).
+     * @param salt Random salt bytes for key derivation.
+     * @param iterations PBKDF2 iteration count.
+     * @return Derived 256-bit AES [SecretKeySpec].
+     */
     private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(password, salt, iterations, KEY_LENGTH_BITS)
         try {

@@ -19,6 +19,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
 
+/**
+ * Cloud receipt OCR scanner powered by the Gemini REST API (`gemini-2.5-flash`) with automatic,
+ * transparent fallback to on-device [MlKitReceiptScanner].
+ *
+ * Security and reliability properties:
+ * - Passes the user-configured API key via the `x-goog-api-key` HTTP header (never in URL query parameters).
+ * - Enforces a 30-second coroutine timeout ([REQUEST_TIMEOUT_MS]), 10s connect / 25s read socket
+ *   timeouts, and a 512 KB response size cap ([MAX_RESPONSE_BYTES]).
+ * - Checks for a non-blank API key and non-empty URI list *before* decoding any bitmaps, and
+ *   always recycles decoded bitmaps in a `finally` block.
+ */
 object GeminiReceiptScanner {
 
     private const val TAG = "GeminiReceiptScanner"
@@ -28,11 +39,26 @@ object GeminiReceiptScanner {
     private const val REQUEST_TIMEOUT_MS = 30_000L
     private const val MAX_RESPONSE_BYTES = 512 * 1024 // 512 KB
 
+    /**
+     * Internal result wrapper for a Gemini REST API invocation.
+     *
+     * @property body Raw UTF-8 JSON response body on HTTP 200, or `null` on HTTP error/oversize body.
+     * @property errorNote User-facing fallback explanation attached when delegating to on-device OCR.
+     */
     private data class ApiCallResult(
         val body: String?,
         val errorNote: String? = null
     )
 
+    /**
+     * Scans a single receipt image using Gemini AI, falling back to [MlKitReceiptScanner] on failure.
+     *
+     * @param context Context used to decode [imageUri] and read default currency preferences.
+     * @param imageUri Receipt photo URI (`content://` or `file://`).
+     * @param apiKey Optional Gemini API key; if null or blank, immediately delegates to on-device ML Kit.
+     * @param defaultCurrency Optional 3-letter ISO currency code fallback when none is visible on the receipt.
+     * @return Extracted [OcrScanResult] from Gemini AI or the on-device ML Kit fallback.
+     */
     suspend fun scanReceiptWithGemini(
         context: Context,
         imageUri: Uri,
@@ -40,6 +66,20 @@ object GeminiReceiptScanner {
         defaultCurrency: String? = null
     ): OcrScanResult = scanReceiptWithGemini(context, listOf(imageUri), apiKey, defaultCurrency)
 
+    /**
+     * Scans one or more receipt images (e.g. multi-page or front/back photos of the same receipt)
+     * using Gemini AI on [Dispatchers.IO], falling back to [MlKitReceiptScanner.scanReceiptOnDevice]
+     * if [apiKey] is missing, decoding fails, the request times out or errors, or the response is unparseable.
+     *
+     * Any Gemini failure note is concatenated with the fallback scanner's `errorMessage` so the UI
+     * can inform the user why on-device OCR was used.
+     *
+     * @param context Context used to decode images and resolve default currency preferences.
+     * @param imageUris Ordered list of receipt image URIs to analyze together.
+     * @param apiKey Optional Gemini API key.
+     * @param defaultCurrency Optional 3-letter ISO currency code fallback.
+     * @return Extracted [OcrScanResult] from Gemini AI or the on-device fallback.
+     */
     suspend fun scanReceiptWithGemini(
         context: Context,
         imageUris: List<Uri>,
@@ -94,6 +134,19 @@ object GeminiReceiptScanner {
         }
     }
 
+    /**
+     * Sends a multimodal `generateContent` HTTP POST request to [GEMINI_ENDPOINT] containing
+     * Base64-encoded JPEG images (quality 85) and a structured JSON extraction prompt.
+     *
+     * Authenticates via the `x-goog-api-key` request header, requests `application/json` output at
+     * `temperature = 0.1`, reads the response bounded by [MAX_RESPONSE_BYTES], and maps non-200
+     * status codes (`400`/`401`/`403`, `429`, and others) to user-friendly fallback notes.
+     *
+     * @param apiKey Trimmed non-blank Gemini API key.
+     * @param bitmaps Pre-decoded, downsampled receipt bitmaps to include as `inline_data` parts.
+     * @param defaultCurrency Three-letter ISO currency code included in the prompt as the default.
+     * @return [ApiCallResult] holding either the response body or a friendly error note.
+     */
     private fun callGeminiRestApi(
         apiKey: String,
         bitmaps: List<Bitmap>,
@@ -187,6 +240,21 @@ object GeminiReceiptScanner {
         }
     }
 
+    /**
+     * Parses the Gemini `generateContent` JSON envelope into an [OcrScanResult].
+     *
+     * Extracts the first candidate's text part, strips optional Markdown JSON code fences,
+     * and normalizes/validates all extracted fields: caps merchant name at 120 chars, rounds finite
+     * non-negative amounts via [CurrencyUtils.roundMoney], validates 3-letter ISO currency codes,
+     * maps category/payment enums, clamps confidence to `0f..1f`, caps extracted text summary at
+     * 1000 chars, and parses `YYYY-MM-DD` dates via [MlKitReceiptScanner.parseIsoDateToMillis].
+     *
+     * @param responseBody Raw UTF-8 JSON body returned by the Gemini REST API.
+     * @param uriStrings Original receipt URI strings to attach to the resulting [OcrScanResult].
+     * @param defaultCurrency Fallback 3-letter ISO currency code.
+     * @return Parsed [OcrScanResult], or `null` if required candidate/part/text nodes are absent.
+     * @throws org.json.JSONException if the envelope or model JSON payload is syntactically invalid.
+     */
     private fun parseGeminiResponse(
         responseBody: String,
         uriStrings: List<String>,
@@ -245,6 +313,14 @@ object GeminiReceiptScanner {
         )
     }
 
+    /**
+     * Resolves the default 3-letter ISO currency code from [explicitDefault], falling back to the
+     * `"home_currency"` preference in `"spentflow_prefs"` and finally `"USD"`.
+     *
+     * @param context Context used to read `"spentflow_prefs"`.
+     * @param explicitDefault Caller-supplied currency override, if any.
+     * @return Validated 3-letter uppercase ISO currency code known to [CurrencyData].
+     */
     private fun resolveDefaultCurrency(context: Context, explicitDefault: String?): String {
         val candidate = explicitDefault?.trim()?.uppercase()
         if (!candidate.isNullOrBlank() && CurrencyData.findCurrency(candidate) != null) {
@@ -260,6 +336,12 @@ object GeminiReceiptScanner {
         }.getOrDefault("USD")
     }
 
+    /**
+     * Reads the UTF-8 response body from [connection] up to [MAX_RESPONSE_BYTES] (512 KB).
+     *
+     * @param connection Open [HttpURLConnection] whose input stream will be read and closed.
+     * @return Decoded UTF-8 string, or `null` if the response exceeds [MAX_RESPONSE_BYTES].
+     */
     private fun readBoundedResponse(connection: HttpURLConnection): String? {
         return connection.inputStream.use { input ->
             val buffer = ByteArray(4096)
