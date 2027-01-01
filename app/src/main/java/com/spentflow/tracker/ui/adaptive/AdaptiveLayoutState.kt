@@ -163,6 +163,14 @@ data class AdaptiveLayoutInfo(
     val isExpandedWidth: Boolean
         get() = widthSizeClass == WindowWidthSizeClass.Expanded
 
+    /** `true` when the window height falls in [WindowHeightSizeClass.Compact] (< 480dp, e.g. phone in landscape). */
+    val isCompactHeight: Boolean
+        get() = heightSizeClass == WindowHeightSizeClass.Compact
+
+    /** `true` for wide, short viewports typical of a standard non-foldable phone rotated to landscape. */
+    val isPhoneLandscape: Boolean
+        get() = !isCompactWidth && isCompactHeight && !isTabletop
+
     /** `true` when the device is currently in [FoldablePosture.Tabletop] posture. */
     val isTabletop: Boolean
         get() = posture is FoldablePosture.Tabletop

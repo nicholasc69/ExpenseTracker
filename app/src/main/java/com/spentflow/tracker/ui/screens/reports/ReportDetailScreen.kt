@@ -141,6 +141,7 @@ fun ReportDetailScreen(
             contentWindowInsets = WindowInsets(0),
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets(0),
                     title = { Text("Expense Report") },
                     navigationIcon = {
                         if (!isEmbedded) {
@@ -443,6 +444,7 @@ fun ReportDetailScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0),
                 title = { Text(report.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (!isEmbedded) {

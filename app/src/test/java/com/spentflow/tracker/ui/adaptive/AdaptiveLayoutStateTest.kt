@@ -171,6 +171,74 @@ class AdaptiveLayoutStateTest {
         assertEquals(20.dp, posture.hingeHeightDp)
     }
 
+    /** Verifies a compact 360dp non-foldable portrait phone uses the bottom bar and single-column layout. */
+    @Test
+    fun standardSmallPhonePortrait_360dp_usesCompactBottomBarAndSingleColumn() {
+        val info = computeAdaptiveLayoutInfoFromDpSize(
+            size = DpSize(width = 360.dp, height = 640.dp),
+            foldSnapshot = null,
+            density = 3.0f
+        )
+
+        assertEquals(WindowWidthSizeClass.Compact, info.widthSizeClass)
+        assertEquals(WindowHeightSizeClass.Medium, info.heightSizeClass)
+        assertEquals(AdaptiveNavigationMode.BOTTOM_BAR_COMPACT, info.navigationMode)
+        assertFalse(info.useTwoPaneListDetail)
+        assertFalse(info.isCompactHeight)
+        assertFalse(info.isPhoneLandscape)
+        assertEquals(1, info.gridColumns)
+        assertEquals(FoldablePosture.Normal, info.posture)
+    }
+
+    /** Verifies a standard flagship portrait phone (412x915dp) uses compact bottom bar without foldable assumptions. */
+    @Test
+    fun standardFlagshipPhonePortrait_412x915dp_usesCompactBottomBarAndNormalPosture() {
+        val info = computeAdaptiveLayoutInfoFromDpSize(
+            size = DpSize(width = 412.dp, height = 915.dp),
+            foldSnapshot = null,
+            density = 2.625f
+        )
+
+        assertEquals(WindowWidthSizeClass.Compact, info.widthSizeClass)
+        assertEquals(WindowHeightSizeClass.Expanded, info.heightSizeClass)
+        assertEquals(AdaptiveNavigationMode.BOTTOM_BAR_COMPACT, info.navigationMode)
+        assertFalse(info.useTwoPaneListDetail)
+        assertFalse(info.isCompactHeight)
+        assertFalse(info.isPhoneLandscape)
+        assertEquals(1, info.gridColumns)
+        assertEquals(FoldablePosture.Normal, info.posture)
+    }
+
+    /** Verifies standard slab phones rotated to landscape resolve as compact-height phone landscape. */
+    @Test
+    fun standardPhoneLandscape_mediumAndExpandedWidths_flagsCompactHeightAndPhoneLandscape() {
+        val mediumLandscape = computeAdaptiveLayoutInfoFromDpSize(
+            size = DpSize(width = 800.dp, height = 360.dp),
+            foldSnapshot = null,
+            density = 3.0f
+        )
+        assertEquals(WindowWidthSizeClass.Medium, mediumLandscape.widthSizeClass)
+        assertEquals(WindowHeightSizeClass.Compact, mediumLandscape.heightSizeClass)
+        assertEquals(AdaptiveNavigationMode.NAVIGATION_RAIL, mediumLandscape.navigationMode)
+        assertTrue(mediumLandscape.isCompactHeight)
+        assertTrue(mediumLandscape.isPhoneLandscape)
+        assertFalse(mediumLandscape.useTwoPaneListDetail)
+        assertEquals(FoldablePosture.Normal, mediumLandscape.posture)
+
+        val expandedLandscape = computeAdaptiveLayoutInfoFromDpSize(
+            size = DpSize(width = 915.dp, height = 412.dp),
+            foldSnapshot = null,
+            density = 2.625f
+        )
+        assertEquals(WindowWidthSizeClass.Expanded, expandedLandscape.widthSizeClass)
+        assertEquals(WindowHeightSizeClass.Compact, expandedLandscape.heightSizeClass)
+        assertEquals(AdaptiveNavigationMode.NAVIGATION_RAIL, expandedLandscape.navigationMode)
+        assertTrue(expandedLandscape.isCompactHeight)
+        assertTrue(expandedLandscape.isPhoneLandscape)
+        assertTrue(expandedLandscape.useTwoPaneListDetail)
+        assertEquals(FoldablePosture.Normal, expandedLandscape.posture)
+    }
+
     /** Verifies [OcrScanResultSaver] preserves fields across save/restore and caps oversized raw OCR text. */
     @Test
     fun ocrScanResultSaver_roundTripsAndCapsOversizedTextForFoldContinuity() {

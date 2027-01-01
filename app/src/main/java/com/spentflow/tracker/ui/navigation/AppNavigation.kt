@@ -1,15 +1,20 @@
 package com.spentflow.tracker.ui.navigation
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Settings
@@ -21,6 +26,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -32,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -483,6 +490,8 @@ fun AppNavigation(
         )
     }
 
+    val safeBarAndCutoutInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
     if (useRail) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -492,47 +501,73 @@ fun AppNavigation(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .windowInsetsPadding(safeBarAndCutoutInsets)
             ) {
                 if (showRail) {
+                    val railScrollState = rememberScrollState()
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
+                        windowInsets = WindowInsets(0),
                         header = {
-                            FloatingActionButton(
-                                onClick = { showRailScannerModal = true },
-                                containerColor = EmeraldPrimary,
-                                contentColor = Color.Black,
-                                modifier = Modifier.padding(top = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.AutoAwesome,
-                                    contentDescription = "SmartScan"
-                                )
+                            if (adaptiveInfo.isCompactHeight) {
+                                SmallFloatingActionButton(
+                                    onClick = { showRailScannerModal = true },
+                                    containerColor = EmeraldPrimary,
+                                    contentColor = Color.Black,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.AutoAwesome,
+                                        contentDescription = "SmartScan"
+                                    )
+                                }
+                            } else {
+                                FloatingActionButton(
+                                    onClick = { showRailScannerModal = true },
+                                    containerColor = EmeraldPrimary,
+                                    contentColor = Color.Black,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.AutoAwesome,
+                                        contentDescription = "SmartScan"
+                                    )
+                                }
                             }
                         }
                     ) {
-                        Spacer(modifier = Modifier.weight(1f))
-                        bottomNavItems.forEach { item ->
-                            val selected = currentRoute == item.route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateToTab(item.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = item.title
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = item.title,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(railScrollState),
+                            verticalArrangement = if (adaptiveInfo.isCompactHeight) {
+                                Arrangement.spacedBy(2.dp, Alignment.Top)
+                            } else {
+                                Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            bottomNavItems.forEach { item ->
+                                val selected = currentRoute == item.route
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateToTab(item.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.title
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = item.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                     VerticalDivider(
                         modifier = Modifier.fillMaxHeight(),
@@ -547,6 +582,7 @@ fun AppNavigation(
         }
     } else {
         Scaffold(
+            contentWindowInsets = safeBarAndCutoutInsets,
             bottomBar = {
                 if (showCompactBottomBar) {
                     NavigationBar(
@@ -576,7 +612,11 @@ fun AppNavigation(
                 }
             }
         ) { paddingValues ->
-            movableNavHost(Modifier.padding(paddingValues))
+            movableNavHost(
+                Modifier
+                    .padding(paddingValues)
+                    .consumeWindowInsets(paddingValues)
+            )
         }
     }
 }

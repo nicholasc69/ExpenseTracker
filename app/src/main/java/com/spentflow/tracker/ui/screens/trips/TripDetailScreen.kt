@@ -93,6 +93,7 @@ fun TripDetailScreen(
             contentWindowInsets = WindowInsets(0),
             topBar = {
                 TopAppBar(
+                    windowInsets = WindowInsets(0),
                     title = { Text("Trip Details") },
                     navigationIcon = {
                         if (!isEmbedded) {
@@ -169,6 +170,7 @@ fun TripDetailScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0),
                 title = { Text(trip.destination, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     if (!isEmbedded) {
