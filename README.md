@@ -2,92 +2,113 @@
 
 **SpentFlow** is a modern, privacy-focused Android application designed for corporate expense tracking, business travel management, and multi-currency receipt management.
 
-Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Device ML Kit OCR**, SpentFlow delivers fast, offline-first receipt scanning, dynamic live currency conversions, and PDF report generation.
+Built with **Jetpack Compose**, **Material 3**, **SQLCipher-encrypted Room Database**, and **On-Device ML Kit OCR** (with optional Gemini AI extraction), SpentFlow delivers fast, offline-first receipt scanning, end-to-end local encryption, foldable-adaptive layouts, live currency conversions, and PDF/CSV report generation.
 
 ---
 
 ## ✨ Key Features
 
-### 📸 On-Device Receipt SmartScan (ML Kit OCR)
-- **Instant Offline OCR**: Powered by Google ML Kit (`com.google.mlkit:text-recognition`) for ~30ms local text extraction.
-- **Auto-Parsing**: Automatically detects merchant name, total amount, currency symbol, and payment method from receipt photos.
-- **Encrypted Local Storage**: Receipt images are EXIF-stripped and encrypted at rest using hardware-backed Android Keystore `AES-256-GCM` in `filesDir/receipts/`, decrypting strictly in memory for display, OCR, and PDF export.
-- **Full-Screen Photo Viewer**: Interactive modal dialog for viewing, zooming, and reviewing attached receipt photos.
+### 📸 On-Device Receipt SmartScan (ML Kit OCR + Optional Gemini AI)
+- **Instant Offline OCR**: Powered by Google ML Kit (`com.google.mlkit:text-recognition`) with multi-orientation and thermal-paper contrast enhancement for fast local text extraction.
+- **Optional Cloud Extraction**: Supports an optional user-supplied Gemini API key kept strictly in volatile memory (`OutlinedSecureTextField` + `TextFieldState`, never persisted to `savedInstanceState`).
+- **Multi-Photo Capture & Auto-Parsing**: Supports front/back or multi-page receipt photos and extracts merchant name, grand total, currency, date, category, and payment method.
+- **Automatic Uncommitted Cleanup**: Discarded scanner sessions or cancelled expense edits automatically clean up uncommitted receipt files.
+- **Full-Screen Photo Viewer**: Swipeable multi-photo viewer with pinch-to-zoom, double-tap zoom, and thumbnail navigation.
 
-### ✈️ Business Trips & Destination Autocomplete
-- **Offline City & Currency Lookup**: Built-in database of 48 popular global business destinations that automatically sets trip destination and local currency (e.g. *Tokyo → JPY*, *Paris → EUR*, *London → GBP*).
-- **Custom Trip Exchange Rates**: Option to set fixed exchange rate overrides per trip (e.g. *1 EUR = 1.08 USD*), instantly updating trip total costs and linked expense conversions in real time.
+### 🔒 End-to-End Local Encryption & Security
+- **Encrypted SQLite Database**: Room database encrypted at rest with **SQLCipher** (`net.zetetic:sqlcipher-android`) using an Android Keystore-wrapped 256-bit key (`DatabaseKeyManager`), including automatic in-place migration of legacy plaintext databases.
+- **Encrypted Receipt Photos**: Receipt images are EXIF-stripped (removing GPS/device metadata) and encrypted at rest with hardware-backed Android Keystore `AES-256-GCM` (`"SFE1"` envelope in `filesDir/receipts/`). Images decrypt strictly in memory via a custom Coil `EncryptedReceiptFetcher` (`FileFactory` + `UriFactory`), OCR decoders, and PDF export.
+- **Mandatory Encrypted Backups**: Exporting JSON backups requires a user passphrase (minimum 8 characters with confirmation) encrypted with `AES-256-GCM` + `PBKDF2WithHmacSHA256` (`BackupCrypto`), while preserving backward-compatible restore for legacy backups.
 
-### 📊 Expense Reports & Direct Room Persistence
-- **Direct Local Saving**: Reports save directly to Room SQLite without complex approval or submission workflow delays.
-- **Interactive PDF & CSV Export**: Export comprehensive PDF expense reports complete with itemized summaries, totals in home currency, and embedded high-resolution receipt photo appendix pages.
+### ✈️ Business Trips & Multi-Currency Conversion
+- **Offline Destination Autocomplete**: Built-in database of 48 global business destinations that automatically sets trip destination and local currency (e.g. *Tokyo → JPY*, *Paris → EUR*, *London → GBP*).
+- **Custom Trip Exchange Rates**: Set fixed exchange rate overrides per trip (e.g. *1 EUR = 1.08 USD*) that propagate consistently across Trip Details, Expense Cards, Reports, PDF exports, and CSV exports.
+- **Live Exchange Rates**: Integrates with [ExchangeRate-API](https://open.er-api.com/v6/latest/USD) with `SharedPreferences` caching and app-wide reactive recalculation across Dashboard, Reports, Trips, and Analytics.
 
-### 🌐 Live Multi-Currency Conversion Engine
-- **Live Exchange Rates**: Integrates with [ExchangeRate-API](https://open.er-api.com/v6/latest/USD) with automatic `SharedPreferences` caching.
-- **App-Wide Reactive Sync**: Updating FX rates in Settings instantly re-calculates metrics across Dashboard, Reports, Trips, and Analytics screens.
+### 📊 Expense Management, Policy Checks & Reports
+- **Smart Filtering**: Search expenses by merchant or notes and filter by **Reimbursable** status and expense category.
+- **USD-Normalized Policy Warnings**: Automatically flags expenses exceeding `$150.00 USD` equivalent that are missing an attached receipt.
+- **Direct Local Reports & Exports**: Save reports directly in Room and export customizable **PDF** reports (configurable color theme, paper size, orientation, grouping, and receipt appendix layouts) and **CSV** spreadsheets.
 
 ### 📈 Analytics & Insights
-- **Monthly Spend Trends**: Visual bar charts tracking spending over time.
-- **Category Breakdown**: Donut charts showing distribution across Travel, Lodging, Meals, Software, and Office Supplies.
-- **Top Merchants**: Automatic identification of top vendor spending.
+- **Category Breakdown**: Responsive slim-ring (`16.dp`) donut chart showing category spend distribution, centered cleanly on wide displays and stacking automatically on narrow containers.
+- **Monthly Spend Trends**: Visual vertical bar charts tracking spending over time.
+- **Top Merchants**: Automatic identification of top vendor spending in a responsive grid.
 
 ### 📱 Samsung Galaxy Z Fold 8 & Foldable Adaptive UI
-- **Cover & Inner Display Continuity**: Adapts automatically between a crisp **5-tab bottom `NavigationBar`** on the 5.5" (16:10) cover screen and a **6-item left `NavigationRail`** on the 7.6" (4:3) QXGA+ unfolded display and Samsung DeX.
-- **Hinge-Aware Master-Detail**: Side-by-side two-pane flows for **Expenses**, **Business Trips**, and **Expense Reports**, plus 2-column grids for **Dashboard**, **Analytics**, and **Settings** that align cleanly around physical vertical fold bounds (`FoldingFeature`).
+- **Cover Screen (`5.5" 16:10`, Compact)**: 5-tab bottom `NavigationBar` with header Settings shortcut and single-column layouts.
+- **Unfolded Portrait (`7.6" 4:3`, Medium, Flat)**:
+  - Vertically centered 6-destination `NavigationRail` positioned for thumb reach, with a top **SmartScan FAB** accessible from any screen.
+  - **2-column adaptive grids** (`GridCells.Adaptive(300.dp)`) for **Expenses**, **Business Trips**, and **Expense Reports**.
+  - Full-width **Dashboard** KPI cards, quick actions, centered Category Breakdown donut, and full-width **Recent Expenses** cards; full-width stacked **Analytics** charts with a 2-column Top Merchants grid; and centered single-column **Settings**, forms, and standalone detail views.
+- **Unfolded Landscape (`Expanded`) & Half-Opened `Book` Posture**: Side-by-side `HingeAwareTwoPaneLayout` master-detail for **Expenses**, **Trips**, and **Reports**, plus 2-column splits for **Dashboard**, **Analytics**, and **Settings** aligned around physical vertical fold bounds (`FoldingFeature`).
 - **Flex / Tabletop Mode**: Half-opened horizontal posture places receipt viewfinders, full-screen receipt photos, and rendered PDF pages above the hinge crease while keeping OCR results, page steppers, and controls on the flat bottom half.
+- **Fold Continuity**: Preserves navigation composition via `movableContentOf` and preserves OCR results across fold/unfold transitions via `OcrScanResultSaver`.
+
+### 🎨 High-Contrast Theme & Lightweight Icons
+- **High-Contrast Material 3 Emerald Theme**: Deep slate typography (`#0F172A` / `#334155`) paired with WCAG-AA deep emerald (`#047857`) accents on crisp light surfaces (`dynamicColor = false`), plus full dark theme support.
+- **Zero-Bloat Icon Catalog**: Replaced `material-icons-extended` with `material-icons-core` (`1.7.8`) plus a lazily cached 41-icon Compose `ImageVector` catalog (`AppIcons.kt`) for faster builds and a leaner APK.
 
 ---
 
 ## 🛠️ Tech Stack & Architecture
 
-- **UI Framework**: Jetpack Compose (100% Kotlin UI) with Material 3 (Emerald Design System), `material3-window-size-class` & Jetpack WindowManager (`androidx.window:window:1.5.1`)
-- **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern with Kotlin `StateFlow` and `combine` reactive streams
-- **Database**: Room v4 + SQLCipher (`net.zetetic:sqlcipher-android`) with Android Keystore-wrapped 256-bit key & KSP
-- **Encryption**: SQLCipher DB encryption at rest, Android Keystore AES-256-GCM receipt encryption, and mandatory AES-256-GCM + PBKDF2 encrypted backups
-- **Machine Learning**: Google ML Kit Text Recognition
-- **Networking**: `HttpURLConnection` for lightweight ExchangeRate-API & optional Gemini OCR queries
-- **Export Engines**: Android `PdfDocument` API + CSV Exporter
-- **Target SDK**: Android 17 (SDK 37) | **Compile SDK**: SDK 37.1 | **Min SDK**: SDK 26
+- **UI Framework**: Jetpack Compose (Compose BOM `2026.12.00`, Kotlin `2.5.0`) with Material 3, `material3-window-size-class`, and Jetpack WindowManager (`androidx.window:window:1.5.1`)
+- **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern with Kotlin Coroutines, `StateFlow`, and `combine` reactive streams
+- **Database & Encryption**: Room `2.8.5` (KSP) + SQLCipher `4.12.0` (`androidx.sqlite:sqlite:2.6.2`), Android Keystore `AES-256-GCM`, and `PBKDF2WithHmacSHA256` encrypted backups
+- **Image Loading**: Coil `2.7.0` (`coil-compose`) with custom in-memory `EncryptedReceiptFetcher`
+- **Machine Learning**: Google ML Kit Text Recognition (`16.0.1`) + optional Gemini REST API fallback
+- **Export Engines**: Android `PdfDocument` API + RFC-safe CSV Exporter
+- **Build Tooling**: AGP `9.5.3`, Gradle `9.9.2` with Configuration Cache, Build Cache, parallel execution, VFS watching, and parallel IDE sync
+- **SDK Targets**: Target SDK `37` (Android 17) | Compile SDK `37.1` | Min SDK `26`
 
 ---
 
 ## 📂 Project Structure
 
-```
-com.spentflow.tracker/
-├── data/
-│   ├── local/               # Room Database, DAOs & Entities
-│   │   ├── AppDatabase.kt
-│   │   ├── dao/             # ExpenseDao, TripDao, ReportDao
-│   │   └── entity/          # ExpenseEntity, TripEntity, ReportEntity
-│   ├── model/               # Domain Models (Expense, Trip, Report, CurrencyData)
-│   └── repository/          # ExpenseRepository, TripRepository, ReportRepository
-├── ui/
-│   ├── components/          # Reusable UI Composables
-│   │   ├── ReceiptViewerDialog.kt
-│   │   ├── ReceiptScannerModal.kt
-│   │   ├── PdfPreviewModal.kt
-│   │   ├── ReportSelector.kt
-│   │   ├── TripSelector.kt
-│   │   ├── CurrencyDropdown.kt
-│   │   └── TripCard.kt / ReportCard.kt / ExpenseCard.kt
-│   ├── navigation/          # AppNavigation & Screen Routing
-│   ├── screens/             # Main App Screens
-│   │   ├── dashboard/       # DashboardScreen & DashboardViewModel
-│   │   ├── expenses/        # ExpenseListScreen & AddEditExpenseScreen
-│   │   ├── reports/         # ReportListScreen, ReportDetailScreen, CreateReportScreen
-│   │   ├── trips/           # TripListScreen, TripDetailScreen, EditTripExchangeRateDialog
-│   │   ├── analytics/       # AnalyticsScreen & AnalyticsViewModel
-│   │   └── settings/        # SettingsScreen & SettingsViewModel
-│   └── theme/               # Material 3 Emerald Color Palette & Typography
-└── utils/                   # Utilities & Helper Engines
-    ├── CurrencyUtils.kt      # Dynamic Currency Conversion Engine
-    ├── ExchangeRateApi.kt    # Live Rates Fetcher & Cache
-    ├── MlKitReceiptScanner.kt# On-Device ML Kit Text Recognition
-    ├── PdfExporter.kt        # PDF Generator with Receipt Appendices
-    ├── CsvExporter.kt        # CSV Report Exporter
-    ├── CityAutocomplete.kt   # Destination Search & Currency Mapping
-    └── ReceiptImageStorage.kt# Permanent Receipt Photo Storage Utility
+```text
+app/src/
+├── main/java/com/spentflow/tracker/
+│   ├── ExpenseTrackerApp.kt             # App DI container & Coil ImageLoaderFactory
+│   ├── MainActivity.kt                  # Edge-to-edge host & WindowManager posture observer
+│   ├── data/
+│   │   ├── local/
+│   │   │   ├── AppDatabase.kt           # SQLCipher-encrypted Room DB & in-place migration
+│   │   │   ├── DatabaseKeyManager.kt    # Keystore-wrapped 256-bit SQLCipher passphrase
+│   │   │   ├── dao/                     # ExpenseDao, TripDao, ReportDao
+│   │   │   └── entity/                  # ExpenseEntity, TripEntity, ReportEntity
+│   │   ├── model/                       # Expense, Trip, Report, CurrencyData, ReportLayoutSettings
+│   │   └── repository/                  # ExpenseRepository, TripRepository, ReportRepository
+│   ├── ui/
+│   │   ├── adaptive/                    # AdaptiveLayoutState, HingeAwareTwoPaneLayout, TabletopSplitLayout
+│   │   ├── components/                  # ReceiptScannerModal, ReceiptViewerDialog, PdfPreviewModal,
+│   │   │                                # SpendingChart, ExpenseCard, TripCard, ReportCard, Selectors
+│   │   ├── navigation/                  # AppNavigation (movableContentOf + Rail/BottomBar) & Screen
+│   │   ├── screens/
+│   │   │   ├── dashboard/               # DashboardScreen & DashboardViewModel
+│   │   │   ├── expenses/                # ExpenseListScreen, AddEditExpenseScreen, ExpenseViewModel
+│   │   │   ├── reports/                 # ReportListScreen, ReportDetailScreen, CreateReportScreen
+│   │   │   ├── trips/                   # TripListScreen, TripDetailScreen, CreateTripDialog
+│   │   │   ├── analytics/               # AnalyticsScreen & AnalyticsViewModel
+│   │   │   └── settings/                # SettingsScreen & SettingsViewModel
+│   │   └── theme/                       # Color, Theme, Type & lightweight AppIcons catalog
+│   └── utils/
+│       ├── BackupCrypto.kt              # Mandatory AES-256-GCM + PBKDF2 backup encryption
+│       ├── BackupManager.kt             # Encrypted JSON export/restore with path validation
+│       ├── CameraCaptureHelper.kt       # SafeTakePictureContract & OOM-safe EXIF/decrypted decoding
+│       ├── CityAutocomplete.kt          # Offline destination & currency lookup
+│       ├── CoroutineUtils.kt            # Cancellation-safe runSuspendCatching helper
+│       ├── CsvExporter.kt               # CSV report exporter
+│       ├── CurrencyUtils.kt             # Multi-currency & custom trip FX conversion engine
+│       ├── EncryptedReceiptFetcher.kt   # Coil FileFactory & UriFactory in-memory decryption
+│       ├── ExchangeRateApi.kt           # Live FX fetcher & SharedPreferences cache
+│       ├── GeminiReceiptScanner.kt      # Optional Gemini REST OCR with ML Kit fallback
+│       ├── MlKitReceiptScanner.kt       # On-device ML Kit multi-pass OCR engine
+│       ├── PdfExporter.kt               # PDF generator with receipt photo appendices
+│       ├── ReceiptCrypto.kt             # Keystore AES-256-GCM ("SFE1") receipt file encryption
+│       └── ReceiptImageStorage.kt       # Internal receipt storage, migration & temp cleanup
+└── test/java/com/spentflow/tracker/     # JVM unit tests (adaptive layouts, encryption, Coil fetcher,
+                                         # backups, OCR, FX math, CSV, icons & URI serialization)
 ```
 
 ---
@@ -95,9 +116,9 @@ com.spentflow.tracker/
 ## 🚀 Building & Running
 
 ### Prerequisites
-- Android Studio Ladybug (or newer)
+- Android Studio (with AGP 9.5+ / Gradle 9.9+ support)
 - JDK 17+
-- Android SDK 37
+- Android SDK 37 (`37.1`)
 
 ### Commands
 ```bash
@@ -105,14 +126,17 @@ com.spentflow.tracker/
 git clone https://github.com/user/SpentFlow.git
 cd SpentFlow
 
-# Compile Kotlin debug build
-./gradlew compileDebugKotlin
+# Compile Kotlin debug build (use .\gradlew.bat on Windows PowerShell)
+./gradlew :app:compileDebugKotlin
 
-# Build APK
-./gradlew assembleDebug
+# Run all JVM unit tests
+./gradlew :app:testDebugUnitTest
+
+# Build debug APK
+./gradlew :app:assembleDebug
 
 # Install on connected device or emulator
-./gradlew installDebug
+./gradlew :app:installDebug
 ```
 
 ---
