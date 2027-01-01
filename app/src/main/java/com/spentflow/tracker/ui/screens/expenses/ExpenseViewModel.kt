@@ -8,8 +8,10 @@ import com.spentflow.tracker.data.model.Expense
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
 import com.spentflow.tracker.data.repository.ExpenseRepository
+import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.OcrScanResult
 import com.spentflow.tracker.utils.ReceiptImageStorage
+import com.spentflow.tracker.utils.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -225,7 +227,7 @@ class ExpenseViewModel(
         onComplete: (Long?) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val savedId = runCatching {
+            val savedId = runSuspendCatching {
                 val persistedUris = withContext(Dispatchers.IO) {
                     receiptUris
                         .filter { it.isNotBlank() }
@@ -234,14 +236,16 @@ class ExpenseViewModel(
                             ReceiptImageStorage.saveReceiptImageLocally(context, raw.toUri())
                         }
                 }
-                val isFlagged = amount > 150.0 && persistedUris.isEmpty()
-                val flagReason = if (isFlagged) "Receipt required for expenses over \$150.00" else ""
+                val normalizedCurrency = currency.trim().uppercase()
+                val isFlagged = CurrencyUtils.exceedsReceiptPolicyThreshold(amount, normalizedCurrency, context) &&
+                    persistedUris.isEmpty()
+                val flagReason = if (isFlagged) "Receipt required for expenses over \$150.00 USD" else ""
 
                 val expense = Expense(
                     id = id,
                     merchant = merchant.trim(),
                     amount = amount,
-                    currency = currency.trim().uppercase(),
+                    currency = normalizedCurrency,
                     category = category,
                     date = date,
                     notes = notes.trim(),

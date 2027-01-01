@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -50,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -70,8 +74,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -124,12 +126,12 @@ fun SettingsScreen(
     // Backup export / restore dialog state.
     // Passphrases intentionally remain in volatile `remember` so secrets never enter savedInstanceState Bundles.
     var pendingExportUriString by rememberSaveable { mutableStateOf<String?>(null) }
-    var exportPassphrase by remember { mutableStateOf("") }
+    val exportPassphraseState = remember { TextFieldState() }
     var showExportPassphrase by remember { mutableStateOf(false) }
 
     var pendingRestoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var restoreIsEncrypted by rememberSaveable { mutableStateOf(false) }
-    var restorePassphrase by remember { mutableStateOf("") }
+    val restorePassphraseState = remember { TextFieldState() }
     var showRestorePassphrase by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -142,7 +144,7 @@ fun SettingsScreen(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            exportPassphrase = ""
+            exportPassphraseState.clearText()
             showExportPassphrase = false
             pendingExportUriString = uri.toString()
         }
@@ -155,7 +157,7 @@ fun SettingsScreen(
             scope.launch {
                 val encrypted = viewModel.isBackupEncrypted(uri)
                 restoreIsEncrypted = encrypted
-                restorePassphrase = ""
+                restorePassphraseState.clearText()
                 showRestorePassphrase = false
                 pendingRestoreUriString = uri.toString()
             }
@@ -167,7 +169,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = {
                 pendingExportUriString = null
-                exportPassphrase = ""
+                exportPassphraseState.clearText()
             },
             title = { Text("Export Database Backup") },
             text = {
@@ -176,12 +178,14 @@ fun SettingsScreen(
                         text = "Optionally enter a passphrase to encrypt this backup with AES-256-GCM. Leave blank to export standard JSON.",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    OutlinedTextField(
-                        value = exportPassphrase,
-                        onValueChange = { exportPassphrase = it },
+                    OutlinedSecureTextField(
+                        state = exportPassphraseState,
                         label = { Text("Encryption Passphrase (Optional)") },
-                        singleLine = true,
-                        visualTransformation = if (showExportPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                        textObfuscationMode = if (showExportPassphrase) {
+                            TextObfuscationMode.Visible
+                        } else {
+                            TextObfuscationMode.Hidden
+                        },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             autoCorrectEnabled = false
@@ -202,15 +206,15 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val pwd = exportPassphrase.takeIf { it.isNotEmpty() }
+                        val exportSecret = exportPassphraseState.text.toString().takeIf { it.isNotEmpty() }
                         pendingExportUriString = null
-                        exportPassphrase = ""
-                        viewModel.exportBackup(uriStr.toUri(), pwd)
+                        exportPassphraseState.clearText()
+                        viewModel.exportBackup(uriStr.toUri(), exportSecret)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                 ) {
                     Text(
-                        text = if (exportPassphrase.isNotEmpty()) "Export Encrypted" else "Export JSON",
+                        text = if (exportPassphraseState.text.isNotEmpty()) "Export Encrypted" else "Export JSON",
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )
@@ -220,7 +224,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         pendingExportUriString = null
-                        exportPassphrase = ""
+                        exportPassphraseState.clearText()
                     }
                 ) {
                     Text("Cancel")
@@ -234,7 +238,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = {
                 pendingRestoreUriString = null
-                restorePassphrase = ""
+                restorePassphraseState.clearText()
             },
             title = { Text("Restore Database Backup") },
             text = {
@@ -243,12 +247,14 @@ fun SettingsScreen(
                         text = "Restoring will replace all current database records with data from the selected backup file. Are you sure you want to proceed?"
                     )
                     if (restoreIsEncrypted) {
-                        OutlinedTextField(
-                            value = restorePassphrase,
-                            onValueChange = { restorePassphrase = it },
+                        OutlinedSecureTextField(
+                            state = restorePassphraseState,
                             label = { Text("Decryption Passphrase *") },
-                            singleLine = true,
-                            visualTransformation = if (showRestorePassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                            textObfuscationMode = if (showRestorePassphrase) {
+                                TextObfuscationMode.Visible
+                            } else {
+                                TextObfuscationMode.Hidden
+                            },
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Password,
                                 autoCorrectEnabled = false
@@ -270,12 +276,12 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val pwd = restorePassphrase.takeIf { it.isNotEmpty() }
+                        val restoreSecret = restorePassphraseState.text.toString().takeIf { it.isNotEmpty() }
                         pendingRestoreUriString = null
-                        restorePassphrase = ""
-                        viewModel.restoreBackup(uriStr.toUri(), pwd)
+                        restorePassphraseState.clearText()
+                        viewModel.restoreBackup(uriStr.toUri(), restoreSecret)
                     },
-                    enabled = !restoreIsEncrypted || restorePassphrase.isNotEmpty(),
+                    enabled = !restoreIsEncrypted || restorePassphraseState.text.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text("Restore Now")
@@ -285,7 +291,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         pendingRestoreUriString = null
-                        restorePassphrase = ""
+                        restorePassphraseState.clearText()
                     }
                 ) {
                     Text("Cancel")

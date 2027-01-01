@@ -3,6 +3,7 @@ package com.spentflow.tracker.ui.screens.expenses
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -95,6 +96,7 @@ import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.utils.CameraCaptureHelper
+import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 import com.spentflow.tracker.utils.ReceiptImageStorage
 import com.spentflow.tracker.utils.SafeTakePictureContract
@@ -149,7 +151,7 @@ fun AddEditExpenseScreen(
     var hasLoadedInitial by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(false) }
     var merchant by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
     var amountText by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
-    var currencyCode by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("USD") }
+    var currencyCode by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
     var categoryName by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(ExpenseCategory.FOOD_DINING.name) }
     var dateTimestamp by rememberSaveable(expenseId, formResetNonce) { mutableLongStateOf(System.currentTimeMillis()) }
     var notes by rememberSaveable(expenseId, formResetNonce) { mutableStateOf("") }
@@ -159,7 +161,11 @@ fun AddEditExpenseScreen(
     var isBusiness by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(true) }
     var paymentMethodName by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(PaymentMethod.PERSONAL_CASH.name) }
     var receiptUris by rememberSaveable(expenseId, formResetNonce) { mutableStateOf<List<String>>(emptyList()) }
+    var sessionSavedUriStrings by rememberSaveable(expenseId, formResetNonce) { mutableStateOf<List<String>>(emptyList()) }
     var ocrConfidence by rememberSaveable(expenseId, formResetNonce) { mutableStateOf<Float?>(null) }
+
+    val expenseListState by viewModel.uiState.collectAsStateWithLifecycle()
+    val effectiveCurrency = currencyCode.ifBlank { expenseListState.homeCurrency }
 
     val category = ExpenseCategory.fromString(categoryName)
     val paymentMethod = PaymentMethod.fromString(paymentMethodName)
@@ -171,6 +177,21 @@ fun AddEditExpenseScreen(
     var tempCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var didApplyTripCurrency by rememberSaveable(expenseId, formResetNonce) { mutableStateOf(false) }
+
+    fun cleanupSessionReceiptsAndBack() {
+        val toDelete = sessionSavedUriStrings
+        sessionSavedUriStrings = emptyList()
+        if (toDelete.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                ReceiptImageStorage.deleteReceiptFiles(context, toDelete)
+            }
+        }
+        onNavigateBack()
+    }
+
+    BackHandler(enabled = !isEmbedded && sessionSavedUriStrings.isNotEmpty()) {
+        cleanupSessionReceiptsAndBack()
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = SafeTakePictureContract()
@@ -185,6 +206,7 @@ fun AddEditExpenseScreen(
                         ReceiptImageStorage.saveReceiptImageLocally(context, capturedUri)
                     }
                     if (savedUri != null) {
+                        sessionSavedUriStrings = (sessionSavedUriStrings + savedUri).distinct()
                         receiptUris = (receiptUris + savedUri).distinct()
                     } else {
                         Toast.makeText(context, "Unable to save captured photo", Toast.LENGTH_SHORT).show()
@@ -241,6 +263,7 @@ fun AddEditExpenseScreen(
                     ReceiptImageStorage.saveReceiptImagesLocally(context, uris)
                 }
                 if (savedUris.isNotEmpty()) {
+                    sessionSavedUriStrings = (sessionSavedUriStrings + savedUris).distinct()
                     receiptUris = (receiptUris + savedUris).distinct()
                 } else {
                     Toast.makeText(context, "Unable to import selected image(s)", Toast.LENGTH_SHORT).show()
@@ -272,6 +295,7 @@ fun AddEditExpenseScreen(
                 paymentMethodName = pendingOcr.paymentMethod.name
                 pendingOcr.extractedDateMillis?.let { dateTimestamp = it }
                 ocrConfidence = pendingOcr.confidenceScore
+                sessionSavedUriStrings = (sessionSavedUriStrings + pendingOcr.receiptUris).distinct()
                 receiptUris = pendingOcr.receiptUris
                 didApplyTripCurrency = true
                 hasLoadedInitial = true
@@ -299,6 +323,12 @@ fun AddEditExpenseScreen(
             hasLoadedInitial = true
         } else {
             hasLoadedInitial = true
+        }
+    }
+
+    LaunchedEffect(expenseListState.homeCurrency, expenseId, formResetNonce) {
+        if (expenseId == null && currencyCode.isBlank()) {
+            currencyCode = expenseListState.homeCurrency
         }
     }
 
@@ -373,6 +403,7 @@ fun AddEditExpenseScreen(
                 paymentMethodName = result.paymentMethod.name
                 result.extractedDateMillis?.let { dateTimestamp = it }
                 ocrConfidence = result.confidenceScore
+                sessionSavedUriStrings = (sessionSavedUriStrings + result.receiptUris).distinct()
                 receiptUris = (receiptUris + result.receiptUris).distinct()
             }
         )
@@ -390,8 +421,10 @@ fun AddEditExpenseScreen(
     val parsedAmount = amountText.trim().toDoubleOrNull()
     val isAmountValid = parsedAmount != null && parsedAmount.isFinite() && parsedAmount > 0.0 && parsedAmount < 100_000_000.0
     val amountError = amountText.isNotBlank() && !isAmountValid
-    val validAmountValue = if (isAmountValid) parsedAmount!! else 0.0
-    val showPolicyWarning = validAmountValue > 150.0 && receiptUris.isEmpty()
+    val validAmountValue = if (isAmountValid) parsedAmount else 0.0
+    val showPolicyWarning = isAmountValid &&
+        receiptUris.isEmpty() &&
+        CurrencyUtils.exceedsReceiptPolicyThreshold(validAmountValue, effectiveCurrency, context)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -405,11 +438,11 @@ fun AddEditExpenseScreen(
                 },
                 navigationIcon = {
                     if (!isEmbedded) {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = { cleanupSessionReceiptsAndBack() }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     } else if (expenseId != null && expenseId > 0) {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = { cleanupSessionReceiptsAndBack() }) {
                             Icon(imageVector = Icons.Default.Close, contentDescription = "Clear Selection")
                         }
                     }
@@ -600,6 +633,12 @@ fun AddEditExpenseScreen(
                                             .background(CoralWarning)
                                             .clickable {
                                                 receiptUris = receiptUris - uri
+                                                if (uri in sessionSavedUriStrings) {
+                                                    sessionSavedUriStrings = sessionSavedUriStrings - uri
+                                                    scope.launch(Dispatchers.IO) {
+                                                        ReceiptImageStorage.deleteReceiptFiles(context, listOf(uri))
+                                                    }
+                                                }
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -656,7 +695,7 @@ fun AddEditExpenseScreen(
 
                 Box(modifier = Modifier.padding(top = 8.dp)) {
                     CurrencyDropdown(
-                        selectedCurrencyCode = currencyCode,
+                        selectedCurrencyCode = effectiveCurrency,
                         onCurrencySelected = { currencyCode = it.code }
                     )
                 }
@@ -694,7 +733,7 @@ fun AddEditExpenseScreen(
                         Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = CoralWarning)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Policy Warning: Receipts are mandatory for expenses over \$150.00.",
+                            text = "Policy Warning: Receipts are mandatory for expenses over \$150.00 USD.",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                             color = CoralWarning
                         )
@@ -842,7 +881,7 @@ fun AddEditExpenseScreen(
                             id = expenseId ?: 0L,
                             merchant = trimmedMerchant,
                             amount = validAmountValue,
-                            currency = currencyCode,
+                            currency = effectiveCurrency,
                             category = category,
                             date = dateTimestamp,
                             notes = notes.trim(),
@@ -856,6 +895,7 @@ fun AddEditExpenseScreen(
                             onComplete = { savedId ->
                                 isSaving = false
                                 if (savedId != null) {
+                                    sessionSavedUriStrings = emptyList()
                                     if (isEmbedded) {
                                         Toast.makeText(context, "Expense saved", Toast.LENGTH_SHORT).show()
                                         formResetNonce++

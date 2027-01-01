@@ -189,7 +189,7 @@ fun CreateTripDialog(
                 onClick = {
                     if (!isSubmitting && destination.isNotBlank() && isDaysValid && isRateValid) {
                         isSubmitting = true
-                        val days = parsedDays!!
+                        val days = parsedDays
                         val start = System.currentTimeMillis()
                         val end = start + (86_400_000L * days)
                         onCreateTrip(destination.trim(), purpose.trim(), start, end, currency, parsedRate)

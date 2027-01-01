@@ -19,6 +19,9 @@ import java.util.Locale
  */
 object CurrencyUtils {
 
+    /** USD-equivalent policy threshold above which expenses without a receipt are flagged. */
+    const val RECEIPT_POLICY_THRESHOLD_USD = 150.0
+
     private val formatterCache = object : ThreadLocal<MutableMap<String, NumberFormat>>() {
         override fun initialValue(): MutableMap<String, NumberFormat> = HashMap()
     }
@@ -150,6 +153,27 @@ object CurrencyUtils {
     }
 
     /**
+     * Checks whether [amount] in [currencyCode] exceeds [RECEIPT_POLICY_THRESHOLD_USD] ($150 USD equivalent).
+     *
+     * Converts [amount] into USD before comparing so low-unit currencies (such as JPY or ZAR) are
+     * evaluated on equal footing with USD expenses.
+     *
+     * @param amount Monetary amount in [currencyCode].
+     * @param currencyCode Source 3-letter ISO 4217 currency code.
+     * @param context Optional Android context for cached exchange-rate lookup.
+     * @return `true` if the USD-equivalent value strictly exceeds `$150.00`.
+     */
+    fun exceedsReceiptPolicyThreshold(
+        amount: Double,
+        currencyCode: String,
+        context: Context? = null
+    ): Boolean {
+        if (!amount.isFinite() || amount <= 0.0) return false
+        val usdEquivalent = convertCurrency(amount, currencyCode, "USD", context = context)
+        return usdEquivalent.isFinite() && usdEquivalent > RECEIPT_POLICY_THRESHOLD_USD
+    }
+
+    /**
      * Core trip-aware home-currency conversion logic.
      *
      * When [trip] defines a finite positive [Trip.customExchangeRate], its [Trip.currency] differs
@@ -163,11 +187,11 @@ object CurrencyUtils {
      * @param context Optional Android context for cached exchange-rate lookup.
      * @return Converted amount in [homeCurrency], or `0.0` on non-finite overflow.
      */
-    private fun convertExpenseToHomeCurrency(
+    fun convertExpenseToHomeCurrency(
         expense: Expense,
         trip: Trip?,
         homeCurrency: String,
-        context: Context?
+        context: Context? = null
     ): Double {
         val customRate = trip?.customExchangeRate?.takeIf { it.isFinite() && it > 0.0 }
         val rateMatchesHome = trip != null && (

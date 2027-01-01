@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,6 +77,7 @@ import com.spentflow.tracker.utils.OcrScanResult
  * @param onNavigateToSettings Optional callback invoked when the settings icon is tapped; when
  * `null`, the settings button is omitted.
  */
+
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
@@ -116,7 +118,7 @@ fun DashboardScreen(
                 Text(
                     text = "Track expenses, scan receipts & submit reports",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -316,6 +318,7 @@ fun DashboardScreen(
                         items(items = uiState.activeReports, key = { "rep_${it.id}" }) { report ->
                             ReportCard(
                                 report = report,
+                                tripsById = uiState.tripsById,
                                 onClick = { onNavigateToReportDetail(report.id) }
                             )
                         }
@@ -333,7 +336,8 @@ fun DashboardScreen(
                         ExpenseCard(
                             expense = expense,
                             onClick = { onNavigateToAddExpense(expense.id, null) },
-                            homeCurrency = uiState.currencyCode
+                            homeCurrency = uiState.currencyCode,
+                            trip = expense.tripId?.let { uiState.tripsById[it] }
                         )
                     }
 
@@ -368,6 +372,7 @@ fun DashboardScreen(
                 items(items = uiState.activeReports, key = { it.id }) { report ->
                     ReportCard(
                         report = report,
+                        tripsById = uiState.tripsById,
                         onClick = { onNavigateToReportDetail(report.id) }
                     )
                 }
@@ -385,7 +390,8 @@ fun DashboardScreen(
                 ExpenseCard(
                     expense = expense,
                     onClick = { onNavigateToAddExpense(expense.id, null) },
-                    homeCurrency = uiState.currencyCode
+                    homeCurrency = uiState.currencyCode,
+                    trip = expense.tripId?.let { uiState.tripsById[it] }
                 )
             }
 

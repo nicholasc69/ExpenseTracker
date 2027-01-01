@@ -5,6 +5,7 @@ import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
 import com.spentflow.tracker.data.model.Report
 import com.spentflow.tracker.data.model.ReportStatus
+import com.spentflow.tracker.data.model.Trip
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,5 +101,38 @@ class CsvExporterTest {
         val csvContent = CsvExporter.generateCsvContent(report, listOf(multiPhotoExpense))
         assertTrue("CSV should mark Receipt Attached as Yes when multiple photos exist", csvContent.contains(",Yes\n"))
         assertTrue("Report receiptCount should count expense with multiple photos", report.receiptCount == 1)
+    }
+
+    /** Verifies CSV export applies linked trip custom exchange rates when converting expenses into report currency. */
+    @Test
+    fun testCsvExportHonorsTripCustomExchangeRate() {
+        val trip = Trip(
+            id = 9L,
+            destination = "Berlin, Germany",
+            startDate = 1_000L,
+            endDate = 2_000L,
+            currency = "EUR",
+            customExchangeRate = 1.20,
+            customExchangeRateHomeCurrency = "USD"
+        )
+        val expense = Expense(
+            id = 5L,
+            merchant = "Hotel Adlon",
+            amount = 200.0,
+            currency = "EUR",
+            tripId = 9L,
+            isReimbursable = true
+        )
+        val report = Report(
+            id = 105L,
+            title = "Berlin Report",
+            currency = "USD",
+            tripId = 9L,
+            expenses = listOf(expense)
+        )
+
+        val csv = CsvExporter.generateCsvContent(report, listOf(expense), mapOf(trip.id to trip))
+        assertTrue("Converted amount should use 1.20 custom rate (240.00)", csv.contains(",200.00,\"EUR\",240.00,"))
+        assertTrue("Total spent should reflect custom rate (240.00)", csv.contains("TOTAL SPENT,240.00,\"USD\""))
     }
 }

@@ -155,8 +155,8 @@ class BackupManager(
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             val plainJson = if (BackupCrypto.isEncryptedBackup(jsonContent)) {
-                val pwd = passphrase?.takeIf { it.isNotEmpty() } ?: return@withContext false
-                BackupCrypto.decrypt(jsonContent, pwd)
+                val activePassphrase = passphrase?.takeIf { it.isNotEmpty() } ?: return@withContext false
+                BackupCrypto.decrypt(jsonContent, activePassphrase)
             } else {
                 jsonContent
             }

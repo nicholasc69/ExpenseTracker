@@ -92,6 +92,10 @@ fun ExpenseListScreen(
     val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val tripsUiState = tripViewModel?.uiState?.collectAsStateWithLifecycle()
+    val tripsById = remember(tripsUiState?.value?.trips) {
+        tripsUiState?.value?.trips?.associateBy { it.id }.orEmpty()
+    }
     var showScannerModal by rememberSaveable { mutableStateOf(false) }
 
     val effectiveSelectedExpenseId = remember(selectedExpenseId, uiState.expenses) {
@@ -185,8 +189,16 @@ fun ExpenseListScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Category Filter Bar
+                // Category & Reimbursable Filter Bar
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "reimbursable_only") {
+                        FilterChip(
+                            selected = uiState.onlyReimbursable,
+                            onClick = { viewModel.onReimbursableFilterToggled(!uiState.onlyReimbursable) },
+                            label = { Text(text = "Reimbursable") }
+                        )
+                    }
+
                     item(key = "all_categories") {
                         FilterChip(
                             selected = uiState.selectedCategory == null,
@@ -258,6 +270,7 @@ fun ExpenseListScreen(
                                         onNavigateToAddExpense(expense.id, null)
                                     },
                                     homeCurrency = uiState.homeCurrency,
+                                    trip = expense.tripId?.let { tripsById[it] },
                                     isSelected = adaptiveInfo.useTwoPaneListDetail && expense.id == effectiveSelectedExpenseId
                                 )
                             }

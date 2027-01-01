@@ -152,11 +152,13 @@ object ReceiptImageStorage {
      * @param context Context used to resolve `filesDir/receipts/`.
      */
     fun clearAllReceipts(context: Context) {
-        runCatching {
+        try {
             val receiptsDir = File(context.filesDir, RECEIPTS_DIR_NAME)
             if (receiptsDir.exists()) {
                 receiptsDir.listFiles()?.forEach { it.delete() }
             }
+        } catch (_: Exception) {
+            // Ignore cleanup errors for missing or inaccessible files
         }
     }
 
@@ -169,7 +171,7 @@ object ReceiptImageStorage {
      *   `<= 0` deletes all files inside `cacheDir/camera_captures/` regardless of age.
      */
     fun cleanupTempCameraCaptures(context: Context, maxAgeMs: Long = MAX_STALE_AGE_MS) {
-        runCatching {
+        try {
             val cutoff = System.currentTimeMillis() - maxAgeMs
             val capturesDir = File(context.cacheDir, CAMERA_CAPTURES_DIR_NAME)
             capturesDir.listFiles()?.forEach { file ->
@@ -183,6 +185,8 @@ object ReceiptImageStorage {
                     file.delete()
                 }
             }
+        } catch (_: Exception) {
+            // Best-effort cache cleanup
         }
     }
 
@@ -194,7 +198,7 @@ object ReceiptImageStorage {
      * @param maxAgeMs Maximum allowed file age in milliseconds before deletion (defaults to 24 hours).
      */
     fun cleanupStaleExports(context: Context, maxAgeMs: Long = MAX_STALE_AGE_MS) {
-        runCatching {
+        try {
             val cutoff = System.currentTimeMillis() - maxAgeMs
             val exportsDir = File(context.cacheDir, EXPORTS_DIR_NAME)
             exportsDir.listFiles()?.forEach { file ->
@@ -211,6 +215,8 @@ object ReceiptImageStorage {
                     file.delete()
                 }
             }
+        } catch (_: Exception) {
+            // Best-effort export cleanup
         }
     }
 

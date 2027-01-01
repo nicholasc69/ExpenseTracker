@@ -34,6 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
@@ -56,7 +58,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,8 +80,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -197,7 +197,7 @@ fun ReceiptScannerModal(
     var scanResult by rememberSaveable(stateSaver = OcrScanResultSaver) { mutableStateOf<OcrScanResult?>(null) }
     var showDetectedText by rememberSaveable { mutableStateOf(false) }
     // Keep API key strictly in volatile memory (never persist secrets in savedInstanceState Bundles)
-    var apiKey by remember { mutableStateOf("") }
+    val apiKeyState = remember { TextFieldState() }
     var showApiKeyInput by rememberSaveable { mutableStateOf(false) }
     var showApiKeyPlaintext by remember { mutableStateOf(false) }
 
@@ -222,7 +222,7 @@ fun ReceiptScannerModal(
             val result = GeminiReceiptScanner.scanReceiptWithGemini(
                 context = context,
                 imageUris = uris,
-                apiKey = apiKey
+                apiKey = apiKeyState.text.toString()
             )
             scanResult = result
             isScanning = false
@@ -379,18 +379,16 @@ fun ReceiptScannerModal(
     @Composable
     fun ApiKeyFieldSection() {
         if (showApiKeyInput) {
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it },
+            OutlinedSecureTextField(
+                state = apiKeyState,
                 label = { Text("Gemini API Key (Optional)", color = Color.LightGray) },
                 placeholder = { Text("Leave blank to use on-device ML Kit OCR", color = Color.Gray) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                singleLine = true,
-                visualTransformation = if (showApiKeyPlaintext) {
-                    VisualTransformation.None
+                textObfuscationMode = if (showApiKeyPlaintext) {
+                    TextObfuscationMode.Visible
                 } else {
-                    PasswordVisualTransformation()
+                    TextObfuscationMode.Hidden
                 },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
@@ -597,7 +595,7 @@ fun ReceiptScannerModal(
             } else if (isScanning) {
                 ScanningOverlay(
                     photoCount = selectedImageUris.size,
-                    usingGemini = apiKey.isNotBlank()
+                    usingGemini = apiKeyState.text.isNotBlank()
                 )
             } else if (scanResult != null && !separateResultPane) {
                 Box(

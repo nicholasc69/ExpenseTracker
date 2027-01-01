@@ -40,7 +40,7 @@ class AppViewModelFactory(
                 ExpenseViewModel(app.applicationContext, app.expenseRepository) as T
             }
             modelClass.isAssignableFrom(ReportViewModel::class.java) -> {
-                ReportViewModel(app.applicationContext, app.reportRepository) as T
+                ReportViewModel(app.applicationContext, app.reportRepository, app.tripRepository) as T
             }
             modelClass.isAssignableFrom(TripViewModel::class.java) -> {
                 TripViewModel(app.tripRepository, app.expenseRepository, app.reportRepository) as T

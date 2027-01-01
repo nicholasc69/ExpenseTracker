@@ -34,21 +34,39 @@ data class Report(
     val expenses: List<Expense> = emptyList()
 ) {
     /**
+     * Sum of all [expenses] converted into this report's [currency] (honoring any custom exchange
+     * rate on linked trips in [tripsById]) and rounded via [CurrencyUtils.roundMoney].
+     *
+     * @param tripsById Optional map of trip IDs to [Trip] instances for custom FX rate lookup.
+     * @return Rounded total report spend in [currency].
+     */
+    fun totalAmount(tripsById: Map<Long, Trip> = emptyMap()): Double = CurrencyUtils.roundMoney(
+        expenses.sumOf { CurrencyUtils.convertExpenseToHomeCurrency(it, tripsById, currency) }
+    )
+
+    /**
+     * Sum of reimbursable [expenses] converted into this report's [currency] (honoring any custom
+     * exchange rate on linked trips in [tripsById]) and rounded via [CurrencyUtils.roundMoney].
+     *
+     * @param tripsById Optional map of trip IDs to [Trip] instances for custom FX rate lookup.
+     * @return Rounded reimbursable total in [currency].
+     */
+    fun reimbursableAmount(tripsById: Map<Long, Trip> = emptyMap()): Double = CurrencyUtils.roundMoney(
+        expenses.filter { it.isReimbursable }
+            .sumOf { CurrencyUtils.convertExpenseToHomeCurrency(it, tripsById, currency) }
+    )
+
+    /**
      * Sum of all [expenses] converted into this report's [currency] and rounded via [CurrencyUtils.roundMoney].
      */
     val totalAmount: Double
-        get() = CurrencyUtils.roundMoney(
-            expenses.sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, currency) }
-        )
+        get() = totalAmount()
 
     /**
      * Sum of reimbursable [expenses] converted into this report's [currency] and rounded via [CurrencyUtils.roundMoney].
      */
     val reimbursableAmount: Double
-        get() = CurrencyUtils.roundMoney(
-            expenses.filter { it.isReimbursable }
-                .sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, currency) }
-        )
+        get() = reimbursableAmount()
 
     /** Total number of expenses attached to this report. */
     val expenseCount: Int

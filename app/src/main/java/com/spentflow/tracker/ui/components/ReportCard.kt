@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.Report
+import com.spentflow.tracker.data.model.Trip
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 
@@ -37,6 +38,7 @@ import com.spentflow.tracker.utils.DateUtils
  * @param modifier [Modifier] applied to the root [Card].
  * @param isCompact Whether to render the condensed single-row variant instead of the detailed card.
  * @param isSelected Whether this report is currently selected in a two-pane list-detail layout.
+ * @param tripsById Optional map of trip IDs to [Trip] instances for custom trip exchange-rate conversions.
  */
 @Composable
 fun ReportCard(
@@ -44,8 +46,10 @@ fun ReportCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isCompact: Boolean = false,
-    isSelected: Boolean = false
+    isSelected: Boolean = false,
+    tripsById: Map<Long, Trip> = emptyMap()
 ) {
+    val totalAmount = report.totalAmount(tripsById)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -82,7 +86,7 @@ fun ReportCard(
                     )
                 }
                 Text(
-                    text = CurrencyUtils.formatAmount(report.totalAmount, report.currency),
+                    text = CurrencyUtils.formatAmount(totalAmount, report.currency),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -133,7 +137,7 @@ fun ReportCard(
                     )
 
                     Text(
-                        text = CurrencyUtils.formatAmount(report.totalAmount, report.currency),
+                        text = CurrencyUtils.formatAmount(totalAmount, report.currency),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )

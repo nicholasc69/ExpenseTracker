@@ -192,6 +192,7 @@ fun ReportListScreen(
                                     report = report,
                                     isCompact = uiState.isCompactLayout,
                                     isSelected = adaptiveInfo.useTwoPaneListDetail && report.id == effectiveSelectedReportId,
+                                    tripsById = uiState.tripsById,
                                     onClick = {
                                         onSelectReport(report.id)
                                         onNavigateToReportDetail(report.id)

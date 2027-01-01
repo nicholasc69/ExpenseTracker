@@ -157,7 +157,7 @@ fun ReceiptViewerDialog(
             ) { page ->
                 var scale by remember(page) { mutableFloatStateOf(1f) }
                 var offset by remember(page) { mutableStateOf(Offset.Zero) }
-                val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                val transformState = rememberTransformableState { _, zoomChange, panChange, _ ->
                     val newScale = (scale * zoomChange).coerceIn(1f, 4f)
                     scale = newScale
                     offset = if (newScale > 1f) {

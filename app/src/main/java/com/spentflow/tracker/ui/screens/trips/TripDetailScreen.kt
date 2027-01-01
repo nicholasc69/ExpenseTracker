@@ -124,7 +124,7 @@ fun TripDetailScreen(
     var showEditRateDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var isGeneratingReport by remember { mutableStateOf(false) }
-    val totalInHome = remember(trip, uiState.homeCurrency) {
+    val totalInHome = remember(trip, uiState.homeCurrency, uiState.rateSyncTimestamp) {
         trip.totalSpentInHomeCurrency(uiState.homeCurrency)
     }
 
@@ -332,7 +332,8 @@ fun TripDetailScreen(
                     ExpenseCard(
                         expense = expense,
                         onClick = { onNavigateToEditExpense(expense.id) },
-                        homeCurrency = uiState.homeCurrency
+                        homeCurrency = uiState.homeCurrency,
+                        trip = trip
                     )
                 }
             }

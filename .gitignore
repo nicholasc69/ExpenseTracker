@@ -31,6 +31,9 @@ cmake-build-*/
 local.properties
 
 # Secrets, Keystores & Credentials
+.env
+.env.*
+!.env.example
 secrets.properties
 signing.properties
 keystore.properties

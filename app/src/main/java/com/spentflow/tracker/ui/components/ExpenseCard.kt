@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.Expense
+import com.spentflow.tracker.data.model.Trip
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
@@ -49,6 +50,7 @@ import com.spentflow.tracker.utils.DateUtils
  * @param modifier [Modifier] applied to the root [Card].
  * @param homeCurrency Optional ISO 4217 home currency code; when non-null and different from
  *   `expense.currency`, an approximate converted amount is rendered beneath the primary amount.
+ * @param trip Optional linked [Trip] whose custom exchange rate is applied when converting to [homeCurrency].
  * @param isSelected Whether this expense is currently selected in a two-pane list-detail layout.
  */
 @Composable
@@ -57,6 +59,7 @@ fun ExpenseCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     homeCurrency: String? = null,
+    trip: Trip? = null,
     isSelected: Boolean = false
 ) {
     Card(
@@ -167,7 +170,7 @@ fun ExpenseCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (homeCurrency != null && !expense.currency.equals(homeCurrency, ignoreCase = true)) {
-                    val convertedAmount = CurrencyUtils.convertCurrency(expense.amount, expense.currency, homeCurrency)
+                    val convertedAmount = CurrencyUtils.convertExpenseToHomeCurrency(expense, trip, homeCurrency)
                     Text(
                         text = "≈ ${CurrencyUtils.formatAmount(convertedAmount, homeCurrency)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),

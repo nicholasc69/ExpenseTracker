@@ -2,8 +2,10 @@ package com.spentflow.tracker.utils
 
 import com.spentflow.tracker.data.model.CurrencyData
 import com.spentflow.tracker.data.model.Expense
+import com.spentflow.tracker.data.model.Report
 import com.spentflow.tracker.data.model.Trip
 import com.spentflow.tracker.data.model.TripStatus
+import kotlinx.coroutines.CancellationException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,5 +111,61 @@ class CurrencyAndTripMathTest {
         )
         assertFalse(completedWithinRange.isCurrentlyActive)
         assertFalse(expiredActive.isCurrentlyActive)
+    }
+
+    /** Verifies receipt policy threshold compares USD-equivalent value rather than raw nominal currency units. */
+    @Test
+    fun testReceiptPolicyThresholdUsesUsdEquivalentAcrossCurrencies() {
+        ExchangeRateApi.setMemoryRatesForTest(mapOf("USD" to 1.0, "JPY" to 150.0, "ZAR" to 20.0, "EUR" to 0.90))
+
+        // ¥500 JPY (~$3.33 USD) and R 200 ZAR ($10 USD) must NOT trigger the $150 USD policy warning
+        assertFalse(CurrencyUtils.exceedsReceiptPolicyThreshold(500.0, "JPY"))
+        assertFalse(CurrencyUtils.exceedsReceiptPolicyThreshold(200.0, "ZAR"))
+        assertFalse(CurrencyUtils.exceedsReceiptPolicyThreshold(150.0, "USD"))
+        assertFalse(CurrencyUtils.exceedsReceiptPolicyThreshold(Double.NaN, "USD"))
+        assertFalse(CurrencyUtils.exceedsReceiptPolicyThreshold(-500.0, "USD"))
+
+        // $150.01 USD, €140 EUR (~$155.56 USD), and R 3,100 ZAR ($155 USD) MUST trigger the warning
+        assertTrue(CurrencyUtils.exceedsReceiptPolicyThreshold(150.01, "USD"))
+        assertTrue(CurrencyUtils.exceedsReceiptPolicyThreshold(140.0, "EUR"))
+        assertTrue(CurrencyUtils.exceedsReceiptPolicyThreshold(3100.0, "ZAR"))
+    }
+
+    /** Verifies [Report.totalAmount] and [Report.reimbursableAmount] honor linked trip custom exchange rates. */
+    @Test
+    fun testReportTotalsHonorLinkedTripCustomExchangeRate() {
+        val trip = Trip(
+            id = 7L,
+            destination = "Paris, France",
+            startDate = 1_000L,
+            endDate = 2_000L,
+            currency = "EUR",
+            customExchangeRate = 1.25, // 1 EUR = 1.25 USD
+            customExchangeRateHomeCurrency = "USD"
+        )
+        val expenses = listOf(
+            Expense(id = 1L, merchant = "Hotel", amount = 100.0, currency = "EUR", tripId = 7L, isReimbursable = true),
+            Expense(id = 2L, merchant = "Snack", amount = 20.0, currency = "EUR", tripId = 7L, isReimbursable = false)
+        )
+        val report = Report(id = 1L, title = "Paris Trip", currency = "USD", tripId = 7L, expenses = expenses)
+        val tripsById = mapOf(trip.id to trip)
+
+        assertEquals(150.0, report.totalAmount(tripsById), 0.001)
+        assertEquals(125.0, report.reimbursableAmount(tripsById), 0.001)
+    }
+
+    /** Verifies [runSuspendCatching] wraps normal exceptions while always rethrowing [CancellationException]. */
+    @Test
+    fun testRunSuspendCatchingRethrowsCancellationException() {
+        assertEquals(42, runSuspendCatching { 42 }.getOrNull())
+        assertTrue(runSuspendCatching { error("boom") }.isFailure)
+
+        var cancellationPropagated = false
+        try {
+            runSuspendCatching { throw CancellationException("cancelled") }
+        } catch (_: CancellationException) {
+            cancellationPropagated = true
+        }
+        assertTrue("CancellationException must not be swallowed", cancellationPropagated)
     }
 }

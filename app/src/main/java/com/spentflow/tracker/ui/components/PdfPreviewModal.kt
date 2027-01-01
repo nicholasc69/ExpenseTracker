@@ -88,8 +88,16 @@ private class PdfRenderSession(
      */
     fun close() {
         isClosed = true
-        runCatching { renderer.close() }
-        runCatching { fileDescriptor.close() }
+        try {
+            renderer.close()
+        } catch (_: Exception) {
+            // Ignore cleanup errors on already-closed renderer
+        }
+        try {
+            fileDescriptor.close()
+        } catch (_: Exception) {
+            // Ignore cleanup errors on already-closed descriptor
+        }
     }
 }
 

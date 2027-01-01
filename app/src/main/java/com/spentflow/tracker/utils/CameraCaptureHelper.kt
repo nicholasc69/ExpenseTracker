@@ -47,7 +47,7 @@ class SafeTakePictureContract : ActivityResultContracts.TakePicture() {
             clipData = ClipData.newRawUri("receipt_photo", input)
         }
         // Explicitly grant URI permissions to resolved camera packages (defensive for Samsung One UI)
-        runCatching {
+        try {
             val handlers = context.packageManager.queryIntentActivities(
                 intent,
                 PackageManager.MATCH_DEFAULT_ONLY
@@ -59,6 +59,8 @@ class SafeTakePictureContract : ActivityResultContracts.TakePicture() {
                     context.grantUriPermission(pkg, input, grantFlags)
                 }
             }
+        } catch (_: Exception) {
+            // Best-effort grant; Intent flags and ClipData still provide URI access
         }
         return intent
     }
@@ -156,14 +158,16 @@ object CameraCaptureHelper {
      * @param context Context used to resolve `cacheDir`.
      * @param uri Temporary capture [Uri] previously created by [createTempReceiptUri].
      */
-    suspend fun deleteTempCaptureIfEmpty(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
-        runCatching {
-            val fileName = uri.lastPathSegment ?: return@runCatching
+    suspend fun deleteTempCaptureIfEmpty(context: Context, uri: Uri): Unit = withContext(Dispatchers.IO) {
+        try {
+            val fileName = uri.lastPathSegment ?: return@withContext
             val capturesDir = File(context.cacheDir, "camera_captures").canonicalFile
             val candidate = File(capturesDir, fileName).canonicalFile
             if (candidate.parentFile == capturesDir && candidate.isFile && candidate.length() == 0L) {
                 candidate.delete()
             }
+        } catch (_: Exception) {
+            // Best-effort temp file cleanup
         }
     }
 

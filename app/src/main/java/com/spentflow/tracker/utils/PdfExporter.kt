@@ -21,6 +21,7 @@ import com.spentflow.tracker.data.model.ReceiptAppendixLayout
 import com.spentflow.tracker.data.model.Report
 import com.spentflow.tracker.data.model.ReportLayoutSettings
 import com.spentflow.tracker.data.model.ReportSettingsStore
+import com.spentflow.tracker.data.model.Trip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -127,7 +128,8 @@ object PdfExporter {
         context: Context,
         report: Report,
         expenses: List<Expense>,
-        layoutOverride: ReportLayoutSettings? = null
+        layoutOverride: ReportLayoutSettings? = null,
+        tripsById: Map<Long, Trip> = emptyMap()
     ): File? = withContext(Dispatchers.IO) {
         ReceiptImageStorage.cleanupStaleExports(context)
 
@@ -141,7 +143,7 @@ object PdfExporter {
         var outputFile: File? = null
 
         try {
-            val tableRows = buildTableRows(expenses, report.currency, settings.groupingMode)
+            val tableRows = buildTableRows(expenses, report.currency, settings.groupingMode, tripsById)
             var pageNum = 1
             var rowIndex = 0
             val footerReserve = 50f
@@ -154,7 +156,7 @@ object PdfExporter {
                 val canvas = page.canvas
 
                 var yPos = if (pageNum == 1) {
-                    drawFirstPageHeaderAndSummary(canvas, paint, colors, report, settings, pageWidth)
+                    drawFirstPageHeaderAndSummary(canvas, paint, colors, report, settings, pageWidth, tripsById)
                 } else {
                     drawContinuationHeader(canvas, paint, colors, report, pageWidth, pageNum)
                 }
@@ -174,7 +176,7 @@ object PdfExporter {
                             break
                         }
 
-                        drawTableRow(canvas, paint, colors, row, yPos, pageWidth, report.currency, settings)
+                        drawTableRow(canvas, paint, colors, row, yPos, pageWidth, report.currency, settings, tripsById)
                         yPos += rowHeight
                         rowIndex++
                     }
@@ -294,7 +296,8 @@ object PdfExporter {
     private fun buildTableRows(
         expenses: List<Expense>,
         reportCurrency: String,
-        groupingMode: PdfGroupingMode
+        groupingMode: PdfGroupingMode,
+        tripsById: Map<Long, Trip>
     ): List<TablePrintRow> {
         if (expenses.isEmpty()) return emptyList()
         val rows = mutableListOf<TablePrintRow>()
@@ -314,7 +317,7 @@ object PdfExporter {
                     }
                     val subtotal = CurrencyUtils.roundMoney(
                         groupExpenses.sumOf {
-                            CurrencyUtils.convertCurrency(it.amount, it.currency, reportCurrency)
+                            CurrencyUtils.convertExpenseToHomeCurrency(it, tripsById, reportCurrency)
                         }
                     )
                     rows.add(TablePrintRow.GroupSubtotal("${category.displayName} Subtotal", subtotal, reportCurrency))
@@ -329,7 +332,7 @@ object PdfExporter {
                     }
                     val subtotal = CurrencyUtils.roundMoney(
                         groupExpenses.sumOf {
-                            CurrencyUtils.convertCurrency(it.amount, it.currency, reportCurrency)
+                            CurrencyUtils.convertExpenseToHomeCurrency(it, tripsById, reportCurrency)
                         }
                     )
                     rows.add(TablePrintRow.GroupSubtotal("${method.label} Subtotal", subtotal, reportCurrency))
@@ -372,7 +375,8 @@ object PdfExporter {
         colors: ResolvedColors,
         report: Report,
         settings: ReportLayoutSettings,
-        pageWidth: Int
+        pageWidth: Int,
+        tripsById: Map<Long, Trip>
     ): Float {
         paint.textAlign = Paint.Align.LEFT
 
@@ -436,13 +440,13 @@ object PdfExporter {
 
         paint.textSize = 15f
         canvas.drawText(
-            ellipsize(CurrencyUtils.formatAmount(report.totalAmount, report.currency), paint, col2X - 55f),
+            ellipsize(CurrencyUtils.formatAmount(report.totalAmount(tripsById), report.currency), paint, col2X - 55f),
             45f,
             235f,
             paint
         )
         canvas.drawText(
-            ellipsize(CurrencyUtils.formatAmount(report.reimbursableAmount, report.currency), paint, col3X - col2X - 10f),
+            ellipsize(CurrencyUtils.formatAmount(report.reimbursableAmount(tripsById), report.currency), paint, col3X - col2X - 10f),
             col2X,
             235f,
             paint
@@ -602,7 +606,8 @@ object PdfExporter {
         yPos: Float,
         pageWidth: Int,
         reportCurrency: String,
-        settings: ReportLayoutSettings
+        settings: ReportLayoutSettings,
+        tripsById: Map<Long, Trip>
     ) {
         val isLandscape = settings.orientation == PdfOrientation.LANDSCAPE
         val cols = getColumnPositions(pageWidth, isLandscape)
@@ -634,7 +639,7 @@ object PdfExporter {
                 val originalAmountStr =
                     "${CurrencyData.getCurrency(expense.currency).symbol}${String.format(Locale.US, "%.2f", expense.amount)}"
                 val convertedAmount = CurrencyUtils.roundMoney(
-                    CurrencyUtils.convertCurrency(expense.amount, expense.currency, reportCurrency)
+                    CurrencyUtils.convertExpenseToHomeCurrency(expense, tripsById, reportCurrency)
                 )
                 val convertedStr = CurrencyUtils.formatAmount(convertedAmount, reportCurrency)
 

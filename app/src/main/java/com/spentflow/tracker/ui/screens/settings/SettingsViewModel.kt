@@ -96,8 +96,10 @@ class SettingsViewModel(
      * @param currencyCode ISO 4217 currency code to store as the home currency.
      */
     fun setHomeCurrency(currencyCode: String) {
-        runCatching {
+        try {
             expenseRepository.homeCurrency = currencyCode
+        } catch (_: IllegalArgumentException) {
+            _messages.tryEmit("Invalid currency code: $currencyCode")
         }
     }
 

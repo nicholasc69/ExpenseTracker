@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.spentflow.tracker.data.model.CategorySpend
 import com.spentflow.tracker.data.model.Expense
 import com.spentflow.tracker.data.model.Report
+import com.spentflow.tracker.data.model.Trip
 import com.spentflow.tracker.data.repository.ExpenseRepository
 import com.spentflow.tracker.data.repository.ReportRepository
 import com.spentflow.tracker.data.repository.TripRepository
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.stateIn
  * @property recentExpenses Up to the 5 most recent expenses displayed in the dashboard feed.
  * @property activeReports Up to 4 expense reports shown in the dashboard reports section.
  * @property categorySpends Per-category totals and percentage shares ordered descending by total.
+ * @property tripsById Map of trip IDs to [Trip] instances for custom trip exchange-rate conversions.
  * @property currencyCode Active home ISO currency code used for formatting amounts.
  * @property isLoading `true` while the initial dashboard snapshot has not yet been emitted.
  */
@@ -35,6 +37,7 @@ data class DashboardUiState(
     val recentExpenses: List<Expense> = emptyList(),
     val activeReports: List<Report> = emptyList(),
     val categorySpends: List<CategorySpend> = emptyList(),
+    val tripsById: Map<Long, Trip> = emptyMap(),
     val currencyCode: String = "USD",
     val isLoading: Boolean = false
 )
@@ -96,6 +99,7 @@ class DashboardViewModel(
             recentExpenses = expenses.take(5),
             activeReports = reports.take(4),
             categorySpends = categorySpends,
+            tripsById = tripsById,
             currencyCode = homeCurrency,
             isLoading = false
         )

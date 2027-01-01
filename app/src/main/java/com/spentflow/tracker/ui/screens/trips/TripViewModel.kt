@@ -8,6 +8,7 @@ import com.spentflow.tracker.data.repository.ExpenseRepository
 import com.spentflow.tracker.data.repository.ReportRepository
 import com.spentflow.tracker.data.repository.TripRepository
 import com.spentflow.tracker.utils.ExchangeRateApi
+import com.spentflow.tracker.utils.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
  * @property filteredTrips Trips filtered by [selectedStatusFilter] for display.
  * @property selectedStatusFilter Active [TripStatus] filter, or `null` when showing all trips.
  * @property homeCurrency User's ISO 4217 home currency code used for converted trip totals.
+ * @property rateSyncTimestamp Latest exchange rate sync epoch timestamp for reactive recomputation.
  * @property isLoading `true` while initial trip data is being loaded from the repository.
  */
 data class TripListUiState(
@@ -31,6 +33,7 @@ data class TripListUiState(
     val filteredTrips: List<Trip> = emptyList(),
     val selectedStatusFilter: TripStatus? = null,
     val homeCurrency: String = "USD",
+    val rateSyncTimestamp: Long = 0L,
     val isLoading: Boolean = false
 )
 
@@ -59,7 +62,7 @@ class TripViewModel(
         statusFilterState,
         expenseRepository.homeCurrencyFlow,
         ExchangeRateApi.rateSyncSignal
-    ) { trips, statusFilter, homeCurr, _ ->
+    ) { trips, statusFilter, homeCurr, rateSyncTimestamp ->
         val filtered = if (statusFilter == null) {
             trips
         } else {
@@ -71,6 +74,7 @@ class TripViewModel(
             filteredTrips = filtered,
             selectedStatusFilter = statusFilter,
             homeCurrency = homeCurr,
+            rateSyncTimestamp = rateSyncTimestamp,
             isLoading = false
         )
     }
@@ -116,7 +120,7 @@ class TripViewModel(
         onCreated: (Long?) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val tripId = runCatching {
+            val tripId = runSuspendCatching {
                 tripRepository.createTrip(
                     destination = destination,
                     purpose = purpose,
@@ -155,13 +159,16 @@ class TripViewModel(
     fun updateTripExchangeRate(trip: Trip, customRate: Double?) {
         viewModelScope.launch {
             val validRate = customRate?.takeIf { it.isFinite() && it > 0.0 }
-            runCatching {
+            val result = runSuspendCatching {
                 tripRepository.updateTrip(
                     trip.copy(
                         customExchangeRate = validRate,
                         customExchangeRateHomeCurrency = if (validRate != null) expenseRepository.homeCurrency else null
                     )
                 )
+            }
+            if (result.isFailure) {
+                // Validation/persistence failure is safely ignored while CancellationException still propagates
             }
         }
     }
@@ -174,7 +181,7 @@ class TripViewModel(
      */
     fun createReportFromTrip(trip: Trip, onReportCreated: (Long?) -> Unit) {
         viewModelScope.launch {
-            val reportId = runCatching {
+            val reportId = runSuspendCatching {
                 val expenseIds = trip.expenses.map { it.id }
                 val reportTitle = "${trip.destination} Trip Expense Report"
                 val reportDesc = if (trip.purpose.isNotBlank()) {

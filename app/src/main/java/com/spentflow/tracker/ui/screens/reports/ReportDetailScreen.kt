@@ -404,14 +404,20 @@ fun ReportDetailScreen(
         }
     }
 
-    val reportTotal = remember(report) { report.totalAmount }
-    val reportReimbursable = remember(report) { report.reimbursableAmount }
-    val categoryTotals = remember(report) {
+    val tripsById = reportsState.tripsById
+    val rateSyncTimestamp = reportsState.rateSyncTimestamp
+    val reportTotal = remember(report, tripsById, rateSyncTimestamp) {
+        report.totalAmount(tripsById)
+    }
+    val reportReimbursable = remember(report, tripsById, rateSyncTimestamp) {
+        report.reimbursableAmount(tripsById)
+    }
+    val categoryTotals = remember(report, tripsById, rateSyncTimestamp) {
         report.expenses
             .groupBy { it.category }
             .mapValues { (_, list) ->
                 CurrencyUtils.roundMoney(
-                    list.sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, report.currency) }
+                    list.sumOf { CurrencyUtils.convertExpenseToHomeCurrency(it, tripsById, report.currency) }
                 )
             }
             .entries
@@ -423,10 +429,10 @@ fun ReportDetailScreen(
     val reimbursableExpenses = remember(sortedExpenses) {
         sortedExpenses.filter { it.isReimbursable }
     }
-    val groupedByCategory = remember(sortedExpenses, report.currency) {
+    val groupedByCategory = remember(sortedExpenses, report.currency, tripsById, rateSyncTimestamp) {
         sortedExpenses.groupBy { it.category }.map { (category, list) ->
             val subtotal = CurrencyUtils.roundMoney(
-                list.sumOf { CurrencyUtils.convertCurrency(it.amount, it.currency, report.currency) }
+                list.sumOf { CurrencyUtils.convertExpenseToHomeCurrency(it, tripsById, report.currency) }
             )
             Triple(category, list, subtotal)
         }
@@ -661,7 +667,8 @@ fun ReportDetailScreen(
                                 ExpenseCard(
                                     expense = expense,
                                     onClick = { onNavigateToEditExpense(expense.id) },
-                                    homeCurrency = report.currency
+                                    homeCurrency = report.currency,
+                                    trip = expense.tripId?.let { tripsById[it] }
                                 )
                             }
                         }
@@ -679,7 +686,8 @@ fun ReportDetailScreen(
                                     ExpenseCard(
                                         expense = expense,
                                         onClick = { onNavigateToEditExpense(expense.id) },
-                                        homeCurrency = report.currency
+                                        homeCurrency = report.currency,
+                                        trip = expense.tripId?.let { tripsById[it] }
                                     )
                                 }
                             }
@@ -715,7 +723,8 @@ fun ReportDetailScreen(
                                     ExpenseCard(
                                         expense = expense,
                                         onClick = { onNavigateToEditExpense(expense.id) },
-                                        homeCurrency = report.currency
+                                        homeCurrency = report.currency,
+                                        trip = expense.tripId?.let { tripsById[it] }
                                     )
                                 }
                             }

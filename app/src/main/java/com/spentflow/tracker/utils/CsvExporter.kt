@@ -5,6 +5,7 @@ import android.util.Log
 import com.spentflow.tracker.BuildConfig
 import com.spentflow.tracker.data.model.Expense
 import com.spentflow.tracker.data.model.Report
+import com.spentflow.tracker.data.model.Trip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -38,7 +39,11 @@ object CsvExporter {
      * @param expenses Ordered list of expenses to include as CSV rows.
      * @return Complete CSV payload string using `\n` line endings.
      */
-    fun generateCsvContent(report: Report, expenses: List<Expense>): String {
+    fun generateCsvContent(
+        report: Report,
+        expenses: List<Expense>,
+        tripsById: Map<Long, Trip> = emptyMap()
+    ): String {
         val sb = StringBuilder()
         val safeReportCurrency = escapeCsv(report.currency)
         sb.append("Report Title,Report Status,Submitter,Report Date\n")
@@ -57,7 +62,7 @@ object CsvExporter {
 
         for (expense in expenses) {
             val convertedAmount = CurrencyUtils.roundMoney(
-                CurrencyUtils.convertCurrency(expense.amount, expense.currency, report.currency)
+                CurrencyUtils.convertExpenseToHomeCurrency(expense, tripsById, report.currency)
             )
             sb.append("${expense.id},")
             sb.append("\"${escapeCsv(DateUtils.formatDate(expense.date))}\",")
@@ -73,8 +78,8 @@ object CsvExporter {
             sb.append("${if (expense.receiptUris.isNotEmpty()) "Yes" else "No"}\n")
         }
 
-        val total = report.totalAmount
-        val reimbursable = report.reimbursableAmount
+        val total = report.totalAmount(tripsById)
+        val reimbursable = report.reimbursableAmount(tripsById)
         sb.append("\nTOTAL SPENT,${String.format(Locale.US, "%.2f", total)},\"$safeReportCurrency\"\n")
         sb.append("REIMBURSABLE TOTAL,${String.format(Locale.US, "%.2f", reimbursable)},\"$safeReportCurrency\"\n")
 
@@ -90,13 +95,19 @@ object CsvExporter {
      * @param context Context used to resolve `cacheDir` and purge stale exports.
      * @param report Report to export.
      * @param expenses Expenses attached to [report].
+     * @param tripsById Optional map of trip IDs to [Trip] instances to honor custom trip exchange rates.
      * @return The created CSV [File] (`Expense_Report_<id>_<timestamp>.csv`), or `null` if writing fails.
      */
-    suspend fun exportReportCsv(context: Context, report: Report, expenses: List<Expense>): File? =
+    suspend fun exportReportCsv(
+        context: Context,
+        report: Report,
+        expenses: List<Expense>,
+        tripsById: Map<Long, Trip> = emptyMap()
+    ): File? =
         withContext(Dispatchers.IO) {
             try {
                 ReceiptImageStorage.cleanupStaleExports(context)
-                val csvContent = generateCsvContent(report, expenses)
+                val csvContent = generateCsvContent(report, expenses, tripsById)
                 val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
                 val fileName = "Expense_Report_${report.id}_${System.currentTimeMillis()}.csv"
                 val file = File(exportsDir, fileName)

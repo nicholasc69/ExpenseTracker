@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.spentflow.tracker.data.model.Report
 import com.spentflow.tracker.data.model.ReportLayoutSettings
 import com.spentflow.tracker.data.model.ReportSettingsStore
+import com.spentflow.tracker.data.model.Trip
 import com.spentflow.tracker.data.repository.ReportRepository
+import com.spentflow.tracker.data.repository.TripRepository
 import com.spentflow.tracker.utils.CsvExporter
 import com.spentflow.tracker.utils.ExchangeRateApi
 import com.spentflow.tracker.utils.PdfExporter
+import com.spentflow.tracker.utils.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +46,8 @@ enum class ReportSortMode(val label: String) {
  * @property sortMode Currently active sort order applied to [filteredReports].
  * @property isCompactLayout Whether report cards are rendered in compact mode instead of detailed mode.
  * @property reportLayoutSettings Persisted PDF and report export layout configuration.
+ * @property tripsById Map of trip IDs to [Trip] instances used to honor custom trip exchange rates.
+ * @property rateSyncTimestamp Latest exchange rate sync epoch timestamp for reactive recomputation.
  * @property isLoading `true` while initial report data is being loaded from the repository.
  */
 data class ReportListUiState(
@@ -51,6 +56,8 @@ data class ReportListUiState(
     val sortMode: ReportSortMode = ReportSortMode.NEWEST,
     val isCompactLayout: Boolean = false,
     val reportLayoutSettings: ReportLayoutSettings = ReportLayoutSettings(),
+    val tripsById: Map<Long, Trip> = emptyMap(),
+    val rateSyncTimestamp: Long = 0L,
     val isLoading: Boolean = false
 )
 
@@ -60,10 +67,12 @@ data class ReportListUiState(
  *
  * @param appContext Context from which the application context is retained for settings storage and file exports.
  * @param reportRepository Repository providing reactive report streams and persistence operations.
+ * @param tripRepository Repository providing trips used for custom trip exchange-rate conversions.
  */
 class ReportViewModel(
     appContext: Context,
-    private val reportRepository: ReportRepository
+    private val reportRepository: ReportRepository,
+    tripRepository: TripRepository
 ) : ViewModel() {
 
     private val context = appContext.applicationContext
@@ -76,20 +85,23 @@ class ReportViewModel(
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
 
     /**
-     * Reactive UI state combining persisted reports, active [ReportSortMode], card density toggle,
+     * Reactive UI state combining persisted reports, trips, active [ReportSortMode], card density toggle,
      * [ReportLayoutSettings], and exchange rate sync updates so converted totals refresh automatically.
      */
     val uiState: StateFlow<ReportListUiState> = combine(
-        reportRepository.allReports,
+        combine(
+            reportRepository.allReports,
+            tripRepository.allTrips
+        ) { reports, trips -> reports to trips.associateBy { it.id } },
         sortModeState,
         isCompactLayoutState,
         ReportSettingsStore.settingsFlow,
         ExchangeRateApi.rateSyncSignal
-    ) { reports, sortMode, isCompact, layoutSettings, _ ->
+    ) { (reports, tripsById), sortMode, isCompact, layoutSettings, rateSyncTimestamp ->
         val sorted = when (sortMode) {
             ReportSortMode.NEWEST -> reports.sortedByDescending { it.createdAt }
             ReportSortMode.HIGHEST_AMOUNT -> reports
-                .map { it to it.totalAmount }
+                .map { it to it.totalAmount(tripsById) }
                 .sortedByDescending { it.second }
                 .map { it.first }
             ReportSortMode.MOST_EXPENSES -> reports.sortedByDescending { it.expenseCount }
@@ -100,6 +112,8 @@ class ReportViewModel(
             sortMode = sortMode,
             isCompactLayout = isCompact,
             reportLayoutSettings = layoutSettings,
+            tripsById = tripsById,
+            rateSyncTimestamp = rateSyncTimestamp,
             isLoading = false
         )
     }
@@ -154,7 +168,7 @@ class ReportViewModel(
         onCreated: (Long?) -> Unit
     ) {
         viewModelScope.launch {
-            val id = runCatching {
+            val id = runSuspendCatching {
                 reportRepository.createReport(
                     title = title,
                     description = description,
@@ -191,7 +205,12 @@ class ReportViewModel(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val file = CsvExporter.exportReportCsv(context, report, report.expenses)
+                val file = CsvExporter.exportReportCsv(
+                    context = context,
+                    report = report,
+                    expenses = report.expenses,
+                    tripsById = uiState.value.tripsById
+                )
                 onResult(file)
             } finally {
                 _isExporting.value = false
@@ -217,7 +236,13 @@ class ReportViewModel(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val file = PdfExporter.generatePdfReport(context, report, report.expenses, layoutOverride)
+                val file = PdfExporter.generatePdfReport(
+                    context = context,
+                    report = report,
+                    expenses = report.expenses,
+                    layoutOverride = layoutOverride,
+                    tripsById = uiState.value.tripsById
+                )
                 onResult(file)
             } finally {
                 _isExporting.value = false

@@ -15,7 +15,7 @@ Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Devi
 - **Full-Screen Photo Viewer**: Interactive modal dialog for viewing, zooming, and reviewing attached receipt photos.
 
 ### ✈️ Business Trips & Destination Autocomplete
-- **Auto-City & Currency Lookup**: Built-in database of 100+ global business destinations (with OpenStreetMap Nominatim API fallback) that automatically sets trip destination and local currency (e.g. *Tokyo → JPY*, *Paris → EUR*, *London → GBP*).
+- **Offline City & Currency Lookup**: Built-in database of 48 popular global business destinations that automatically sets trip destination and local currency (e.g. *Tokyo → JPY*, *Paris → EUR*, *London → GBP*).
 - **Custom Trip Exchange Rates**: Option to set fixed exchange rate overrides per trip (e.g. *1 EUR = 1.08 USD*), instantly updating trip total costs and linked expense conversions in real time.
 
 ### 📊 Expense Reports & Direct Room Persistence
@@ -42,9 +42,9 @@ Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Devi
 
 - **UI Framework**: Jetpack Compose (100% Kotlin UI) with Material 3 (Emerald Design System), `material3-window-size-class` & Jetpack WindowManager (`androidx.window:window:1.5.1`)
 - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern with Kotlin `StateFlow` and `combine` reactive streams
-- **Database**: Room v3 with KSP (Kotlin Symbol Processing) & SQLite
+- **Database**: Room v4 with KSP (Kotlin Symbol Processing) & SQLite
 - **Machine Learning**: Google ML Kit Text Recognition
-- **Networking**: `HttpURLConnection` for lightweight ExchangeRate-API & Nominatim queries
+- **Networking**: `HttpURLConnection` for lightweight ExchangeRate-API & optional Gemini OCR queries
 - **Export Engines**: Android `PdfDocument` API + CSV Exporter
 - **Target SDK**: Android 17 (SDK 37) | **Compile SDK**: SDK 37.1 | **Min SDK**: SDK 26
 
@@ -64,7 +64,8 @@ com.spentflow.tracker/
 ├── ui/
 │   ├── components/          # Reusable UI Composables
 │   │   ├── ReceiptViewerDialog.kt
-│   │   ├── CityAutocomplete.kt
+│   │   ├── ReceiptScannerModal.kt
+│   │   ├── PdfPreviewModal.kt
 │   │   ├── ReportSelector.kt
 │   │   ├── TripSelector.kt
 │   │   ├── CurrencyDropdown.kt
@@ -95,7 +96,7 @@ com.spentflow.tracker/
 ### Prerequisites
 - Android Studio Ladybug (or newer)
 - JDK 17+
-- Android SDK 36
+- Android SDK 37
 
 ### Commands
 ```bash
