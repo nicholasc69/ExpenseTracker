@@ -1,10 +1,9 @@
 # I Got Tired of Losing Travel Receipts — So I Built My Own Expense App
 
-*How crumpled thermal paper, forgotten photos, and Friday afternoon expense-claim dread led me to build SpentFlow — a simple, private Android app for people who live out of a carry-on.*
+*How crumpled thermal paper and Friday expense-claim dread led me to build SpentFlow — an offline, encrypted Android app for life out of a carry-on.*
 
-> **Suggested Medium Tags:** `Business Travel` · `Productivity` · `Android` · `Indie Dev` · `Personal Finance`
-
----
+![SpentFlow Dashboard on an unfolded Samsung Galaxy Z Fold showing category breakdown, thumb-friendly navigation rail, and recent expenses](https://raw.githubusercontent.com/nicholasc69/ExpenseTracker/main/docs/screenshots/dashboard.png)
+*SpentFlow on an unfolded Galaxy Z Fold — thumb-friendly navigation, quick SmartScan access, a clean category breakdown, and full-width recent expenses.*
 
 ## The Friday Afternoon Receipt Hunt
 
@@ -22,8 +21,6 @@ After one too many lost receipts — and one too many Sunday afternoons spent re
 
 That project became **SpentFlow**.
 
----
-
 ## The Real Problem Wasn't Tracking Expenses — It Was Friction
 
 Before writing a single line of code, I asked myself an honest question: *Why did I keep forgetting to take photos of my receipts when my phone was literally in my hand?*
@@ -40,9 +37,8 @@ So I designed SpentFlow around one rule: **capture first, effortlessly, anywhere
 
 The difference was immediate. Taking a photo at the table went from a chore I put off to a three-second habit.
 
-> *[Suggested Medium Image: Insert `docs/screenshots/smartscan.png` — Caption: "SpentFlow SmartScan: snap front-and-back receipts right at the table, even without an internet connection."]*
-
----
+![SpentFlow SmartScan offline receipt capture screen](https://raw.githubusercontent.com/nicholasc69/ExpenseTracker/main/docs/screenshots/smartscan.png)
+*SpentFlow SmartScan: snap front-and-back receipts right at the table, even without an internet connection.*
 
 ## Building for How Trips Actually Feel
 
@@ -56,9 +52,8 @@ So I built the workflow around **Trips** and **Reports**, not just a flat list o
 - **Catching missing receipts early.** If I log a hotel stay or dinner over the $150 policy limit without attaching a photo, SpentFlow gently flags it right away — while the receipt is still sitting on the table in front of me, not two weeks later when finance rejects the claim.
 - **From trip to finished claim in seconds.** When the trip wraps up, all those expenses roll straight into a clean, ready-to-submit PDF report — complete with totals in my home currency, category breakdowns, and neatly formatted receipt photos appended to the back — or a CSV file if accounting prefers a spreadsheet.
 
-> *[Suggested Medium Image: Insert `docs/screenshots/expenses.png` — Caption: "Every foreign expense automatically converts to your home currency, with receipts attached and reimbursable items clearly tagged."]*
-
----
+![SpentFlow Expenses screen showing multi-currency conversion and reimbursable badges](https://raw.githubusercontent.com/nicholasc69/ExpenseTracker/main/docs/screenshots/expenses.png)
+*Every foreign expense automatically converts to your home currency, with receipts attached and reimbursable items clearly tagged.*
 
 ## Keeping Financial Life Truly Private
 
@@ -69,9 +64,7 @@ Since I was building SpentFlow for myself first, I made privacy non-negotiable:
 - **Everything stays on your device.** No account required, no forced cloud sync, no subscriptions.
 - **Everything is encrypted at rest.** The database is locked with strong encryption, every receipt photo has its hidden GPS location data stripped out before being encrypted on disk, and backups require a passphrase you choose. Even when you're viewing a receipt thumbnail inside the app, it's decrypted only in memory — never saved back out as a plain image.
 
-Ironically, adding that encryption gave me one of the funniest moments of the whole build: right after locking down all the receipt files, every receipt preview in the app went completely blank! The scanner could still read them and PDFs could still export them, yet the preview screen refused to show a single pixel. Tracking down that sneaky image-loader quirk and watching the encrypted previews pop back onto the screen was one of the most satisfying moments of the project.
-
----
+Ironically, adding that encryption gave me one of the funniest moments of the whole build: right after locking down all the receipt files, every receipt preview in the app went completely blank! The scanner could still read them and PDFs could still export them, yet the preview screen refused to show a single pixel. It turned out the image loader was trying to read the encrypted bytes straight off disk instead of routing through the app's in-memory decryptor. Tracking down that sneaky quirk and watching the encrypted previews pop back onto the screen was one of the most satisfying moments of the project.
 
 ## Learning by Actually Using It Every Day
 
@@ -81,13 +74,10 @@ Three moments really changed how the app looks and feels:
 
 1. **The bright-airport test.** In a dim room at my desk, the light theme looked clean and minimal. Standing under bright airport lights, the pale grey text was way too hard to read. Darkening the typography and deepening the emerald accents immediately made the app feel sharper and more confident.
 2. **Designing for a foldable phone.** I use a Samsung Galaxy Z Fold, and at first I assumed that unfolding the big inner screen meant I should cram two panes side-by-side everywhere. The first time I held it open in portrait mode, I realized how cramped that felt — cards were squished, buttons were tight, and I was stretching my thumb to the top corner just to switch tabs. Rethinking portrait mode for real hands — centering the navigation rail where your thumb naturally rests, putting the SmartScan button right at the top, giving the charts room to breathe, and letting recent expense cards stretch across the screen — transformed how pleasant the app felt to use.
-3. **Keeping it fast and lean.** Stripping out bloated icon packs and tuning the app kept it lightweight, snappy, and effortless to iterate on whenever a new travel annoyance popped up.
+3. **Keeping it fast and lean.** Replacing a bloated icon library with a hand-picked set of 41 icons and tuning the build kept the app lightweight, snappy, and effortless to iterate on right after a trip whenever a new travel annoyance popped up.
 
-> *[Suggested Medium Image: Insert `docs/screenshots/dashboard.png` — Caption: "The unfolded Galaxy Z Fold portrait layout — thumb-friendly navigation, quick SmartScan access, a clean category breakdown, and full-width recent expenses."]*
-
-> *[Suggested Medium Image: Insert `docs/screenshots/analytics.png` — Caption: "At-a-glance spending insights by category, month, and top merchant."]*
-
----
+![SpentFlow Analytics screen with category breakdown, monthly spending chart, and top merchants](https://raw.githubusercontent.com/nicholasc69/ExpenseTracker/main/docs/screenshots/analytics.png)
+*At-a-glance spending insights by category, month, and top merchant — tuned for crisp readability in the high-contrast light theme.*
 
 ## What Building My Own Solution Taught Me
 
@@ -97,7 +87,7 @@ Along the way, it reminded me why building software to scratch your own itch is 
 
 Now, when I land back home after a week on the road, there's no pocket-emptying ritual, no missing dinner slips, and no Friday afternoon scramble. The receipts are already snapped, encrypted, converted, and waiting — two taps away from a finished PDF claim.
 
-I've made SpentFlow open source on GitHub in case anyone else who travels for work wants to try it out, customize it, or build on it:
+I've made SpentFlow open source on GitHub — if you're comfortable building from source or want to customize it for your own travel workflow, you can grab the code here:
 
 **Explore SpentFlow on GitHub:** [github.com/nicholasc69/ExpenseTracker](https://github.com/nicholasc69/ExpenseTracker)
 
