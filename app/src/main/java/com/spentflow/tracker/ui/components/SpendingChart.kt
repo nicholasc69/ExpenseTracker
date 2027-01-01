@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.CategorySpend
@@ -93,20 +96,15 @@ fun DonutCategoryChart(
 
     val locale = LocalLocale.current.platformLocale
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Canvas Donut
+    @Composable
+    fun DonutRing() {
         Box(
             modifier = Modifier.size(140.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(130.dp)) {
+            Canvas(modifier = Modifier.size(132.dp)) {
                 var startAngle = -90f
-                val strokeWidth = 26.dp.toPx()
+                val strokeWidth = 16.dp.toPx()
 
                 categorySpends.forEachIndexed { index, spend ->
                     if (spend.totalAmount > 0.0 && spend.totalAmount.isFinite()) {
@@ -132,7 +130,10 @@ fun DonutCategoryChart(
                 }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = "Total",
                     style = MaterialTheme.typography.labelMedium,
@@ -142,16 +143,18 @@ fun DonutCategoryChart(
                     text = CurrencyUtils.formatAmount(totalAmount, currencyCode),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
+                        fontSize = 14.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+    }
 
-        Spacer(modifier = Modifier.width(20.dp))
-
-        // Legend Column
-        Column(modifier = Modifier.weight(1f)) {
+    @Composable
+    fun LegendList(legendModifier: Modifier = Modifier) {
+        Column(modifier = legendModifier) {
             categorySpends.take(5).forEachIndexed { index, spend ->
                 val color = CategoryColors[index % CategoryColors.size]
                 val pct = (spend.totalAmount / totalAmount * 100.0).coerceIn(0.0, 100.0)
@@ -170,14 +173,47 @@ fun DonutCategoryChart(
                         text = spend.category.displayName,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         modifier = Modifier.weight(1f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "${String.format(locale, "%.0f", pct)}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp, horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (maxWidth < 340.dp) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                DonutRing()
+                Spacer(modifier = Modifier.height(14.dp))
+                LegendList(legendModifier = Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DonutRing()
+                Spacer(modifier = Modifier.width(24.dp))
+                LegendList(legendModifier = Modifier.weight(1f))
             }
         }
     }

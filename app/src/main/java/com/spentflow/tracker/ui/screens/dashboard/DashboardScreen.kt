@@ -42,6 +42,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spentflow.tracker.ui.adaptive.AdaptiveNavigationMode
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.DonutCategoryChart
 import com.spentflow.tracker.ui.components.ExpenseCard
@@ -123,19 +124,21 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(EmeraldPrimary)
-                        .clickable { showScannerModal = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = AppIcons.AutoAwesome,
-                        contentDescription = "SmartScan",
-                        tint = Color.Black
-                    )
+                if (adaptiveInfo.navigationMode != AdaptiveNavigationMode.NAVIGATION_RAIL) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(EmeraldPrimary)
+                            .clickable { showScannerModal = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AutoAwesome,
+                            contentDescription = "SmartScan",
+                            tint = Color.Black
+                        )
+                    }
                 }
 
                 if (onNavigateToSettings != null) {
@@ -265,8 +268,8 @@ fun DashboardScreen(
         }
     }
 
-    if (adaptiveInfo.gridColumns >= 2) {
-        // Two-column dashboard optimized for 7.6" 4:3 unfolded inner display & DeX
+    if (adaptiveInfo.useSideBySideColumns) {
+        // Two-column split dashboard optimized for unfolded landscape (Expanded) & Book posture
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -341,6 +344,76 @@ fun DashboardScreen(
                     item(key = "right_bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
                 }
             }
+        }
+    } else if (adaptiveInfo.gridColumns >= 2) {
+        // Unfolded portrait layout (Medium width, ~736x975dp): full-width top bands + 2-column feeds
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item(key = "portrait_top_spacer") { Spacer(modifier = Modifier.height(8.dp)) }
+            item(key = "portrait_header") { GreetingHeader() }
+            item(key = "portrait_summary") { SummaryStatsSection() }
+            item(key = "portrait_quick_actions") { QuickActionsSection() }
+            item(key = "portrait_category_chart") { CategoryBreakdownCard() }
+
+            item(key = "portrait_reports_header") {
+                SectionHeaderRow(
+                    title = "Expense Reports",
+                    onViewAll = onNavigateToReportList
+                )
+            }
+
+            if (uiState.activeReports.isEmpty()) {
+                item(key = "portrait_empty_reports") { EmptyActiveReportsCard() }
+            } else {
+                items(
+                    items = uiState.activeReports.chunked(2),
+                    key = { pair -> "rep_row_${pair.first().id}" }
+                ) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        pair.forEach { report ->
+                            ReportCard(
+                                report = report,
+                                tripsById = uiState.tripsById,
+                                onClick = { onNavigateToReportDetail(report.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            item(key = "portrait_expenses_header") {
+                Spacer(modifier = Modifier.height(4.dp))
+                SectionHeaderRow(
+                    title = "Recent Expenses",
+                    onViewAll = onNavigateToExpenseList
+                )
+            }
+
+            items(
+                items = uiState.recentExpenses,
+                key = { "portrait_exp_${it.id}" }
+            ) { expense ->
+                ExpenseCard(
+                    expense = expense,
+                    onClick = { onNavigateToAddExpense(expense.id, null) },
+                    homeCurrency = uiState.currencyCode,
+                    trip = expense.tripId?.let { uiState.tripsById[it] },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            item(key = "portrait_bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
         }
     } else {
         // Compact single-column layout (e.g. 5.5" 16:10 cover screen)

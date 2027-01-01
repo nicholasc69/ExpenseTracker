@@ -75,6 +75,7 @@ import com.spentflow.tracker.data.model.PdfGroupingMode
 import com.spentflow.tracker.data.model.PdfOrientation
 import com.spentflow.tracker.data.model.PdfPaperSize
 import com.spentflow.tracker.data.model.ReceiptAppendixLayout
+import com.spentflow.tracker.ui.adaptive.AdaptiveFormContainer
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.theme.AppIcons
@@ -913,7 +914,7 @@ fun SettingsScreen(
         }
     }
 
-    if (adaptiveInfo.gridColumns >= 2) {
+    if (adaptiveInfo.useSideBySideColumns) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -956,22 +957,24 @@ fun SettingsScreen(
             }
         }
     } else {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item(key = "top_spacer") { Spacer(modifier = Modifier.height(8.dp)) }
-            item(key = "header") { SettingsHeader() }
-            item(key = "home_currency") { HomeCurrencyCard() }
-            item(key = "exchange_rates") { ExchangeRatesCard() }
-            item(key = "launcher_icon") { AppLauncherIconCard() }
-            item(key = "report_layout") { ReportLayoutCard() }
-            item(key = "backup_card") { BackupCard() }
-            item(key = "db_management") { DatabaseManagementCard() }
-            item(key = "about") { AboutCard() }
-            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
+        AdaptiveFormContainer(maxWidth = 680.dp) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (adaptiveInfo.gridColumns >= 2) 20.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(key = "top_spacer") { Spacer(modifier = Modifier.height(8.dp)) }
+                item(key = "header") { SettingsHeader() }
+                item(key = "home_currency") { HomeCurrencyCard() }
+                item(key = "exchange_rates") { ExchangeRatesCard() }
+                item(key = "launcher_icon") { AppLauncherIconCard() }
+                item(key = "report_layout") { ReportLayoutCard() }
+                item(key = "backup_card") { BackupCard() }
+                item(key = "db_management") { DatabaseManagementCard() }
+                item(key = "about") { AboutCard() }
+                item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
+            }
         }
     }
 }

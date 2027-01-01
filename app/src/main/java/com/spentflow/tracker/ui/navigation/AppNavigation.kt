@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.spentflow.tracker.ui.adaptive.AdaptiveNavigationMode
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
+import com.spentflow.tracker.ui.components.ReceiptScannerModal
 import com.spentflow.tracker.ui.screens.analytics.AnalyticsScreen
 import com.spentflow.tracker.ui.screens.analytics.AnalyticsViewModel
 import com.spentflow.tracker.ui.screens.dashboard.DashboardScreen
@@ -62,6 +65,7 @@ import com.spentflow.tracker.ui.screens.trips.TripDetailScreen
 import com.spentflow.tracker.ui.screens.trips.TripListScreen
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
 import com.spentflow.tracker.ui.theme.AppIcons
+import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
 /**
  * Descriptor for a top-level destination displayed in the bottom navigation bar or navigation rail.
@@ -146,6 +150,7 @@ fun AppNavigation(
     var selectedTripId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedReportId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedExpenseId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showRailScannerModal by rememberSaveable { mutableStateOf(false) }
 
     fun navigateToTab(route: String) {
         navController.navigate(route) {
@@ -462,6 +467,22 @@ fun AppNavigation(
         }
     }
 
+    if (showRailScannerModal) {
+        ReceiptScannerModal(
+            onDismiss = { showRailScannerModal = false },
+            onReceiptScanned = { ocrResult ->
+                showRailScannerModal = false
+                expenseViewModel.setPendingOcrResult(ocrResult)
+                if (adaptiveInfo.useTwoPaneListDetail) {
+                    selectedExpenseId = null
+                    navigateToTab(Screen.ExpenseList.route)
+                } else {
+                    navController.navigate(Screen.AddEditExpense.createRoute(null, null, null))
+                }
+            }
+        )
+    }
+
     if (useRail) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -475,9 +496,22 @@ fun AppNavigation(
             ) {
                 if (showRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        header = {
+                            FloatingActionButton(
+                                onClick = { showRailScannerModal = true },
+                                containerColor = EmeraldPrimary,
+                                contentColor = Color.Black,
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.AutoAwesome,
+                                    contentDescription = "SmartScan"
+                                )
+                            }
+                        }
                     ) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.weight(1f))
                         bottomNavItems.forEach { item ->
                             val selected = currentRoute == item.route
                             NavigationRailItem(
@@ -498,6 +532,7 @@ fun AppNavigation(
                                 }
                             )
                         }
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                     VerticalDivider(
                         modifier = Modifier.fillMaxHeight(),

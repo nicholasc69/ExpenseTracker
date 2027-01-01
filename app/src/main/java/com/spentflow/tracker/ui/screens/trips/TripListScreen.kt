@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -199,6 +203,28 @@ fun TripListScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                } else if (!adaptiveInfo.useTwoPaneListDetail && adaptiveInfo.gridColumns >= 2) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 300.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        gridItems(items = uiState.filteredTrips, key = { it.id }) { trip ->
+                            TripCard(
+                                trip = trip,
+                                onClick = {
+                                    onSelectTrip(trip.id)
+                                    onNavigateToTripDetail(trip.id)
+                                },
+                                homeCurrency = uiState.homeCurrency,
+                                isSelected = false
+                            )
+                        }
+                        item(key = "bottom_spacer", span = { GridItemSpan(maxLineSpan) }) {
+                            Spacer(modifier = Modifier.height(80.dp))
                         }
                     }
                 } else {

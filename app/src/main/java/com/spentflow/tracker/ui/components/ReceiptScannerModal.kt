@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -865,14 +866,21 @@ fun ReceiptScannerModal(
         onDismissRequest = { dismissAndCleanup() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        val constrainPortraitWidth = !separateResultPane && adaptiveInfo.gridColumns >= 2
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
                 .padding(16.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF0F172A)
+            contentAlignment = Alignment.Center
         ) {
+            Surface(
+                modifier = Modifier
+                    .then(if (constrainPortraitWidth) Modifier.widthIn(max = 620.dp) else Modifier)
+                    .fillMaxSize(),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF0F172A)
+            ) {
             when {
                 tabletopPosture != null -> {
                     // Galaxy Z Fold 8 Flex / Tabletop Mode: Preview above hinge, controls on flat bottom half
@@ -946,6 +954,7 @@ fun ReceiptScannerModal(
                         ActionsFooterRow()
                     }
                 }
+            }
             }
         }
     }

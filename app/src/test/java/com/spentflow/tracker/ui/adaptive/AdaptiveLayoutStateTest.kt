@@ -41,9 +41,9 @@ class AdaptiveLayoutStateTest {
         assertEquals(FoldablePosture.Normal, info.posture)
     }
 
-    /** Verifies an unfolded 4:3 portrait inner screen uses a navigation rail, two-pane detail, and two columns. */
+    /** Verifies a flat unfolded 4:3 portrait inner screen uses a navigation rail and 2-column grids without cramped two-pane splits. */
     @Test
-    fun galaxyZFold8InnerPortrait_4by3_usesNavigationRailTwoPaneAndTwoColumns() {
+    fun galaxyZFold8InnerPortrait_4by3_usesNavigationRailAndTwoColumnGridsWithoutCrampedTwoPane() {
         // 7.6" 4:3 QXGA+ (1848 x 2448 px @ 2.5x density -> ~739dp x 979dp)
         val info = computeAdaptiveLayoutInfoFromDpSize(
             size = DpSize(width = 739.dp, height = 979.dp),
@@ -62,7 +62,9 @@ class AdaptiveLayoutStateTest {
         assertEquals(WindowWidthSizeClass.Medium, info.widthSizeClass)
         assertEquals(WindowHeightSizeClass.Expanded, info.heightSizeClass)
         assertEquals(AdaptiveNavigationMode.NAVIGATION_RAIL, info.navigationMode)
-        assertTrue(info.useTwoPaneListDetail)
+        assertFalse(info.useTwoPaneListDetail)
+        assertTrue(info.isUnfoldedPortrait)
+        assertFalse(info.useSideBySideColumns)
         assertEquals(2, info.gridColumns)
         assertEquals(FoldablePosture.Normal, info.posture)
     }
@@ -81,6 +83,8 @@ class AdaptiveLayoutStateTest {
         assertEquals(WindowHeightSizeClass.Medium, info.heightSizeClass)
         assertEquals(AdaptiveNavigationMode.NAVIGATION_RAIL, info.navigationMode)
         assertTrue(info.useTwoPaneListDetail)
+        assertTrue(info.useSideBySideColumns)
+        assertFalse(info.isUnfoldedPortrait)
         assertEquals(2, info.gridColumns)
         assertTrue(info.isExpandedWidth)
     }
@@ -135,6 +139,8 @@ class AdaptiveLayoutStateTest {
 
         assertTrue(info.isBook)
         assertTrue(info.useTwoPaneListDetail)
+        assertTrue(info.useSideBySideColumns)
+        assertFalse(info.isUnfoldedPortrait)
         val posture = info.posture as FoldablePosture.Book
         assertTrue(posture.isHalfOpened)
         assertEquals(368.dp, posture.hingeLeftDp)

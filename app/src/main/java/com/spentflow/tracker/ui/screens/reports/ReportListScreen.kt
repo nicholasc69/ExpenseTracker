@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -181,23 +185,48 @@ fun ReportListScreen(
                         }
                     }
                     else -> {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(items = uiState.filteredReports, key = { it.id }) { report ->
-                                ReportCard(
-                                    report = report,
-                                    isCompact = uiState.isCompactLayout,
-                                    isSelected = adaptiveInfo.useTwoPaneListDetail && report.id == effectiveSelectedReportId,
-                                    tripsById = uiState.tripsById,
-                                    onClick = {
-                                        onSelectReport(report.id)
-                                        onNavigateToReportDetail(report.id)
-                                    }
-                                )
+                        if (!adaptiveInfo.useTwoPaneListDetail && adaptiveInfo.gridColumns >= 2) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 300.dp),
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                gridItems(items = uiState.filteredReports, key = { it.id }) { report ->
+                                    ReportCard(
+                                        report = report,
+                                        isCompact = uiState.isCompactLayout,
+                                        isSelected = false,
+                                        tripsById = uiState.tripsById,
+                                        onClick = {
+                                            onSelectReport(report.id)
+                                            onNavigateToReportDetail(report.id)
+                                        }
+                                    )
+                                }
+                                item(key = "bottom_spacer", span = { GridItemSpan(maxLineSpan) }) {
+                                    Spacer(modifier = Modifier.height(80.dp))
+                                }
                             }
-                            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(items = uiState.filteredReports, key = { it.id }) { report ->
+                                    ReportCard(
+                                        report = report,
+                                        isCompact = uiState.isCompactLayout,
+                                        isSelected = adaptiveInfo.useTwoPaneListDetail && report.id == effectiveSelectedReportId,
+                                        tripsById = uiState.tripsById,
+                                        onClick = {
+                                            onSelectReport(report.id)
+                                            onNavigateToReportDetail(report.id)
+                                        }
+                                    )
+                                }
+                                item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                            }
                         }
                     }
                 }

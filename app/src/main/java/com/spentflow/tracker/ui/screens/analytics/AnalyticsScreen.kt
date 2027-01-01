@@ -57,12 +57,13 @@ fun AnalyticsScreen(
 ) {
     val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val analytics by viewModel.analyticsData.collectAsStateWithLifecycle()
-    val useTwoColumns = adaptiveInfo.gridColumns >= 2
+    val useSideBySideCharts = adaptiveInfo.useSideBySideColumns
+    val useTwoColumnMerchants = adaptiveInfo.gridColumns >= 2
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = if (useTwoColumns) 20.dp else 16.dp),
+            .padding(horizontal = if (useTwoColumnMerchants) 20.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { Spacer(modifier = Modifier.height(8.dp)) }
@@ -120,8 +121,8 @@ fun AnalyticsScreen(
             }
         }
 
-        if (useTwoColumns) {
-            // Side-by-side Donut & Monthly Bar Chart row on unfolded 7.6" 4:3 screen
+        if (useSideBySideCharts) {
+            // Side-by-side Donut & Monthly Bar Chart row on unfolded landscape (Expanded) & Book posture
             item(key = "charts_two_col") {
                 Row(
                     modifier = Modifier
@@ -233,7 +234,7 @@ fun AnalyticsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else if (useTwoColumns) {
+                    } else if (useTwoColumnMerchants) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             analytics.topMerchants.chunked(2).forEach { pair ->
                                 Row(

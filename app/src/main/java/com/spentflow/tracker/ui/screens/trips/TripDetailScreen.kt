@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spentflow.tracker.ui.adaptive.AdaptiveFormContainer
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.CoralWarning
@@ -184,13 +185,16 @@ fun TripDetailScreen(
             )
         }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        AdaptiveFormContainer(
+            modifier = Modifier.padding(padding),
+            maxWidth = if (isEmbedded) 960.dp else 760.dp
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             item(key = "trip_header") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -337,6 +341,7 @@ fun TripDetailScreen(
             }
 
             item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(30.dp)) }
+            }
         }
     }
 }

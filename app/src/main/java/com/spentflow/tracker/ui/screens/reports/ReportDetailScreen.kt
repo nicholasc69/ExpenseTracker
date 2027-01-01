@@ -75,6 +75,7 @@ import com.spentflow.tracker.data.model.PdfGroupingMode
 import com.spentflow.tracker.data.model.PdfOrientation
 import com.spentflow.tracker.data.model.PdfPaperSize
 import com.spentflow.tracker.data.model.ReceiptAppendixLayout
+import com.spentflow.tracker.ui.adaptive.AdaptiveFormContainer
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.components.PdfPreviewModal
 import com.spentflow.tracker.ui.components.ReceiptViewerDialog
@@ -467,21 +468,23 @@ fun ReportDetailScreen(
             )
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+        AdaptiveFormContainer(
+            modifier = Modifier.padding(paddingValues),
+            maxWidth = if (isEmbedded) 960.dp else 760.dp
         ) {
-            if (isExporting) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            Column(
+                modifier = Modifier.fillMaxSize()
             ) {
+                if (isExporting) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                 item(key = "top_spacer") { Spacer(modifier = Modifier.height(8.dp)) }
 
                 // Summary Header Card
@@ -811,6 +814,7 @@ fun ReportDetailScreen(
                 }
 
                 item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(30.dp)) }
+                }
             }
         }
     }

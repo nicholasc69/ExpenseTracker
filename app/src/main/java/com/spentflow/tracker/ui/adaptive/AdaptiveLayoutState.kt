@@ -155,6 +155,10 @@ data class AdaptiveLayoutInfo(
     val isCompactWidth: Boolean
         get() = widthSizeClass == WindowWidthSizeClass.Compact
 
+    /** `true` when the window width falls in [WindowWidthSizeClass.Medium] (e.g. unfolded Z Fold portrait). */
+    val isMediumWidth: Boolean
+        get() = widthSizeClass == WindowWidthSizeClass.Medium
+
     /** `true` when the window width falls in [WindowWidthSizeClass.Expanded]. */
     val isExpandedWidth: Boolean
         get() = widthSizeClass == WindowWidthSizeClass.Expanded
@@ -166,6 +170,20 @@ data class AdaptiveLayoutInfo(
     /** `true` when the device is currently in [FoldablePosture.Book] posture. */
     val isBook: Boolean
         get() = posture is FoldablePosture.Book
+
+    /**
+     * `true` for a flat unfolded portrait display (`Medium` width, neither `Book` nor `Tabletop`),
+     * where single-pane 2-column card grids and full-width charts work better than narrow side-by-side panes.
+     */
+    val isUnfoldedPortrait: Boolean
+        get() = isMediumWidth && !isBook && !isTabletop
+
+    /**
+     * `true` when there is enough horizontal width (or a separating vertical Book hinge) to place
+     * multi-column dashboards, side-by-side analytics charts, or two-column settings side-by-side.
+     */
+    val useSideBySideColumns: Boolean
+        get() = (isExpandedWidth || isBook) && !isTabletop
 }
 
 /**
@@ -179,8 +197,9 @@ val LocalAdaptiveLayoutInfo = compositionLocalOf { AdaptiveLayoutInfo() }
  *
  * Breakpoint mapping on Samsung Galaxy Z Fold 8:
  * - Cover screen (5.5" 16:10, 1248x1972 px -> ~412x652dp): `Compact` -> 5-tab bottom bar, single pane, 1 column.
- * - Inner screen portrait (7.6" 4:3, 1848x2448 px -> ~736x975dp): `Medium` -> 6-item rail, two-pane list-detail, 2 columns.
- * - Inner screen landscape (7.6" 4:3, 2448x1848 px -> ~975x736dp): `Expanded` -> 6-item rail, two-pane list-detail, 2 columns.
+ * - Inner screen portrait flat (7.6" 4:3, 1848x2448 px -> ~736x975dp): `Medium` -> 6-item rail, single-pane 2-column adaptive grids, full-width charts.
+ * - Inner screen landscape (7.6" 4:3, 2448x1848 px -> ~975x736dp): `Expanded` -> 6-item rail, two-pane list-detail, side-by-side columns.
+ * - Book posture (`HALF_OPENED` / separating `VERTICAL` hinge): 6-item rail, hinge-snapped two-pane list-detail.
  * - Flex / Tabletop (`HALF_OPENED` + `HORIZONTAL`): `FoldablePosture.Tabletop`, disables horizontal list-detail split.
  *
  * @param widthSizeClass Current horizontal window size class.
@@ -234,7 +253,7 @@ fun computeAdaptiveLayoutInfo(
         AdaptiveNavigationMode.NAVIGATION_RAIL
     }
 
-    val useTwoPane = widthSizeClass != WindowWidthSizeClass.Compact &&
+    val useTwoPane = (widthSizeClass == WindowWidthSizeClass.Expanded || posture is FoldablePosture.Book) &&
         posture !is FoldablePosture.Tabletop
 
     val gridColumns = if (widthSizeClass == WindowWidthSizeClass.Compact) 1 else 2

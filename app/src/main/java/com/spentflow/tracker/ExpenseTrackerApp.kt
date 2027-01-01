@@ -47,13 +47,16 @@ class ExpenseTrackerApp : Application(), ImageLoaderFactory {
     val backupManager by lazy { BackupManager(database, this) }
 
     /**
-     * Provides the process-wide Coil [ImageLoader] configured with [EncryptedReceiptFetcher.Factory]
-     * so encrypted receipt images in `filesDir/receipts/` decrypt strictly in memory.
+     * Provides the process-wide Coil [ImageLoader] configured with [EncryptedReceiptFetcher.FileFactory]
+     * (primary, handling `file://` URIs mapped to `File` by Coil's `FileUriMapper`) and
+     * [EncryptedReceiptFetcher.UriFactory] (defensive fallback) so encrypted receipt images in
+     * `filesDir/receipts/` decrypt strictly in memory.
      */
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .components {
-                add(EncryptedReceiptFetcher.Factory(this@ExpenseTrackerApp))
+                add(EncryptedReceiptFetcher.FileFactory(this@ExpenseTrackerApp))
+                add(EncryptedReceiptFetcher.UriFactory(this@ExpenseTrackerApp))
             }
             .build()
     }

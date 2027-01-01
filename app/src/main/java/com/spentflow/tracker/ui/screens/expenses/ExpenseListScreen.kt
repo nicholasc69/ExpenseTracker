@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.data.model.ExpenseCategory
+import com.spentflow.tracker.ui.adaptive.AdaptiveNavigationMode
 import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.ExpenseCard
@@ -117,13 +122,15 @@ fun ExpenseListScreen(
             contentWindowInsets = WindowInsets(0),
             floatingActionButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    FloatingActionButton(
-                        onClick = { showScannerModal = true },
-                        containerColor = EmeraldPrimary,
-                        contentColor = Color.Black,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    ) {
-                        Icon(imageVector = AppIcons.AutoAwesome, contentDescription = "Scan Receipt")
+                    if (adaptiveInfo.navigationMode != AdaptiveNavigationMode.NAVIGATION_RAIL) {
+                        FloatingActionButton(
+                            onClick = { showScannerModal = true },
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.Black,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        ) {
+                            Icon(imageVector = AppIcons.AutoAwesome, contentDescription = "Scan Receipt")
+                        }
                     }
 
                     FloatingActionButton(
@@ -257,23 +264,48 @@ fun ExpenseListScreen(
                         }
                     }
                     else -> {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(items = uiState.filteredExpenses, key = { it.id }) { expense ->
-                                ExpenseCard(
-                                    expense = expense,
-                                    onClick = {
-                                        onSelectExpense(expense.id)
-                                        onNavigateToAddExpense(expense.id, null)
-                                    },
-                                    homeCurrency = uiState.homeCurrency,
-                                    trip = expense.tripId?.let { tripsById[it] },
-                                    isSelected = adaptiveInfo.useTwoPaneListDetail && expense.id == effectiveSelectedExpenseId
-                                )
+                        if (!adaptiveInfo.useTwoPaneListDetail && adaptiveInfo.gridColumns >= 2) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 300.dp),
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                gridItems(items = uiState.filteredExpenses, key = { it.id }) { expense ->
+                                    ExpenseCard(
+                                        expense = expense,
+                                        onClick = {
+                                            onSelectExpense(expense.id)
+                                            onNavigateToAddExpense(expense.id, null)
+                                        },
+                                        homeCurrency = uiState.homeCurrency,
+                                        trip = expense.tripId?.let { tripsById[it] },
+                                        isSelected = false
+                                    )
+                                }
+                                item(key = "bottom_spacer", span = { GridItemSpan(maxLineSpan) }) {
+                                    Spacer(modifier = Modifier.height(80.dp))
+                                }
                             }
-                            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(items = uiState.filteredExpenses, key = { it.id }) { expense ->
+                                    ExpenseCard(
+                                        expense = expense,
+                                        onClick = {
+                                            onSelectExpense(expense.id)
+                                            onNavigateToAddExpense(expense.id, null)
+                                        },
+                                        homeCurrency = uiState.homeCurrency,
+                                        trip = expense.tripId?.let { tripsById[it] },
+                                        isSelected = adaptiveInfo.useTwoPaneListDetail && expense.id == effectiveSelectedExpenseId
+                                    )
+                                }
+                                item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
+                            }
                         }
                     }
                 }

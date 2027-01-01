@@ -83,6 +83,7 @@ import coil.compose.AsyncImage
 import com.spentflow.tracker.data.model.ExpenseCategory
 import com.spentflow.tracker.data.model.PaymentMethod
 import com.spentflow.tracker.ui.adaptive.AdaptiveFormContainer
+import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
 import com.spentflow.tracker.ui.components.ReceiptViewerDialog
@@ -142,6 +143,7 @@ fun AddEditExpenseScreen(
     isEmbedded: Boolean = false
 ) {
     val context = LocalContext.current
+    val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val scope = rememberCoroutineScope()
 
     var formResetNonce by rememberSaveable { mutableIntStateOf(0) }
@@ -456,7 +458,7 @@ fun AddEditExpenseScreen(
     ) { paddingValues ->
         AdaptiveFormContainer(
             modifier = Modifier.padding(paddingValues),
-            maxWidth = if (isEmbedded) 960.dp else 840.dp
+            maxWidth = if (isEmbedded) 960.dp else 720.dp
         ) {
             Column(
                 modifier = Modifier
@@ -803,45 +805,72 @@ fun AddEditExpenseScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Reimbursable & Business Toggles
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Reimbursable & Business Toggles (side-by-side on wide standalone forms, stacked on compact/embedded)
+            @Composable
+            fun ToggleItem(
+                title: String,
+                subtitle: String,
+                checked: Boolean,
+                onCheckedChange: (Boolean) -> Unit,
+                modifier: Modifier = Modifier
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Reimbursable Expense",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = "Claim money back from company",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = modifier,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = checked, onCheckedChange = onCheckedChange)
                 }
-                Switch(checked = isReimbursable, onCheckedChange = { isReimbursable = it })
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Business Expense",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            if (!isEmbedded && adaptiveInfo.gridColumns >= 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ToggleItem(
+                        title = "Reimbursable Expense",
+                        subtitle = "Claim money back from company",
+                        checked = isReimbursable,
+                        onCheckedChange = { isReimbursable = it },
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Tag as corporate business spending",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ToggleItem(
+                        title = "Business Expense",
+                        subtitle = "Tag as corporate business spending",
+                        checked = isBusiness,
+                        onCheckedChange = { isBusiness = it },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                Switch(checked = isBusiness, onCheckedChange = { isBusiness = it })
+            } else {
+                ToggleItem(
+                    title = "Reimbursable Expense",
+                    subtitle = "Claim money back from company",
+                    checked = isReimbursable,
+                    onCheckedChange = { isReimbursable = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                ToggleItem(
+                    title = "Business Expense",
+                    subtitle = "Tag as corporate business spending",
+                    checked = isBusiness,
+                    onCheckedChange = { isBusiness = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Report Selector
