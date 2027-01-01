@@ -6,6 +6,35 @@ Built with **Jetpack Compose**, **Material 3**, **SQLCipher-encrypted Room Datab
 
 ---
 
+## 📸 Screenshots
+
+*Captured on Samsung Galaxy Z Fold 8 (7.6" unfolded portrait, adaptive `NavigationRail` layout):*
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/dashboard.png" alt="SpentFlow Dashboard" width="380" /><br />
+      <b>Dashboard &amp; Category Breakdown</b>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/expenses.png" alt="SpentFlow All Expenses" width="380" /><br />
+      <b>Expenses &amp; Multi-Currency Conversion</b>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/analytics.png" alt="SpentFlow Analytics" width="380" /><br />
+      <b>Analytics &amp; Monthly Spending Trends</b>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/smartscan.png" alt="SpentFlow SmartScan OCR" width="380" /><br />
+      <b>SmartScan (On-Device ML Kit / Gemini OCR)</b>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## ✨ Key Features
 
 ### 📸 On-Device Receipt SmartScan (ML Kit OCR + Optional Gemini AI)
