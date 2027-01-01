@@ -38,16 +38,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddAPhoto
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,6 +87,7 @@ import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.adaptive.TabletopSplitLayout
 import com.spentflow.tracker.ui.theme.AmberPending
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CameraCaptureHelper
@@ -353,7 +346,7 @@ fun ReceiptScannerModal(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Default.AutoAwesome,
+                    imageVector = AppIcons.AutoAwesome,
                     contentDescription = null,
                     tint = EmeraldPrimary
                 )
@@ -397,7 +390,7 @@ fun ReceiptScannerModal(
                 trailingIcon = {
                     IconButton(onClick = { showApiKeyPlaintext = !showApiKeyPlaintext }) {
                         Icon(
-                            imageVector = if (showApiKeyPlaintext) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            imageVector = if (showApiKeyPlaintext) AppIcons.VisibilityOff else AppIcons.Visibility,
                             contentDescription = if (showApiKeyPlaintext) "Hide API Key" else "Show API Key",
                             tint = Color.LightGray
                         )
@@ -565,7 +558,7 @@ fun ReceiptScannerModal(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.DocumentScanner,
+                        imageVector = AppIcons.DocumentScanner,
                         contentDescription = null,
                         tint = EmeraldPrimary,
                         modifier = Modifier.size(56.dp)
@@ -632,7 +625,7 @@ fun ReceiptScannerModal(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AddAPhoto,
+                            imageVector = AppIcons.AddAPhoto,
                             contentDescription = "Add Camera Photo",
                             tint = EmeraldPrimary,
                             modifier = Modifier.size(16.dp)
@@ -649,7 +642,7 @@ fun ReceiptScannerModal(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.PhotoLibrary,
+                            imageVector = AppIcons.PhotoLibrary,
                             contentDescription = "Add Gallery Photo",
                             tint = Color.LightGray,
                             modifier = Modifier.size(16.dp)
@@ -750,7 +743,7 @@ fun ReceiptScannerModal(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { showApiKeyInput = !showApiKeyInput }) {
-                    Icon(imageVector = Icons.Default.Key, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(16.dp))
+                    Icon(imageVector = AppIcons.Key, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(text = if (showApiKeyInput) "Hide Key" else "API Key", color = Color.LightGray, fontSize = 12.sp)
                 }
@@ -807,7 +800,7 @@ fun ReceiptScannerModal(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                        imageVector = AppIcons.AutoAwesome,
                         contentDescription = null,
                         tint = Color.Black,
                         modifier = Modifier.size(18.dp)
@@ -975,7 +968,7 @@ private fun CapturePrimaryButtonsRow(
             onClick = onCamera,
             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
         ) {
-            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = null, tint = Color.Black)
+            Icon(imageVector = AppIcons.PhotoCamera, contentDescription = null, tint = Color.Black)
             Spacer(modifier = Modifier.width(6.dp))
             Text("Camera", color = Color.Black, fontWeight = FontWeight.Bold)
         }
@@ -984,7 +977,7 @@ private fun CapturePrimaryButtonsRow(
             onClick = onGallery,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
         ) {
-            Icon(imageVector = Icons.Default.PhotoLibrary, contentDescription = null, tint = Color.White)
+            Icon(imageVector = AppIcons.PhotoLibrary, contentDescription = null, tint = Color.White)
             Spacer(modifier = Modifier.width(6.dp))
             Text("Gallery", color = Color.White)
         }

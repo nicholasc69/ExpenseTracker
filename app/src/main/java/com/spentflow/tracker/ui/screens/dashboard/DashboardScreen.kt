@@ -19,11 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +47,7 @@ import com.spentflow.tracker.ui.components.DonutCategoryChart
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
 import com.spentflow.tracker.ui.components.ReportCard
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.OcrScanResult
@@ -135,7 +132,7 @@ fun DashboardScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                        imageVector = AppIcons.AutoAwesome,
                         contentDescription = "SmartScan",
                         tint = Color.Black
                     )
@@ -187,7 +184,7 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             QuickActionButton(
-                icon = Icons.Default.AutoAwesome,
+                icon = AppIcons.AutoAwesome,
                 label = "SmartScan",
                 bgColor = EmeraldPrimary,
                 contentColor = Color.Black,
@@ -205,7 +202,7 @@ fun DashboardScreen(
             )
 
             QuickActionButton(
-                icon = Icons.Default.Description,
+                icon = AppIcons.Description,
                 label = "New Report",
                 bgColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -249,7 +246,7 @@ fun DashboardScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                    imageVector = AppIcons.ReceiptLong,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(40.dp)
@@ -431,7 +428,7 @@ private fun SectionHeaderRow(
                 color = MaterialTheme.colorScheme.primary
             )
             Icon(
-                imageVector = Icons.Default.ChevronRight,
+                imageVector = AppIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp)

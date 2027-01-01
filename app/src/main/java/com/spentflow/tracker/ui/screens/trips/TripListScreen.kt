@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +44,7 @@ import com.spentflow.tracker.data.model.TripStatus
 import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.TripCard
+import com.spentflow.tracker.ui.theme.AppIcons
 
 /**
  * Displays the list of business trips with [TripStatus] filter chips, trip creation via
@@ -189,7 +189,7 @@ fun TripListScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Default.FlightTakeoff,
+                                imageVector = AppIcons.FlightTakeoff,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(16.dp)
@@ -247,7 +247,7 @@ fun TripListScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Default.FlightTakeoff,
+                                imageVector = AppIcons.FlightTakeoff,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(48.dp)

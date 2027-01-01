@@ -11,17 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FlightTakeoff
-import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Analytics
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FlightTakeoff
-import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +61,7 @@ import com.spentflow.tracker.ui.screens.settings.SettingsViewModel
 import com.spentflow.tracker.ui.screens.trips.TripDetailScreen
 import com.spentflow.tracker.ui.screens.trips.TripListScreen
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
+import com.spentflow.tracker.ui.theme.AppIcons
 
 /**
  * Descriptor for a top-level destination displayed in the bottom navigation bar or navigation rail.
@@ -92,11 +83,11 @@ data class BottomNavItem(
  * on Medium and Expanded displays.
  */
 val bottomNavItems = listOf(
-    BottomNavItem("Dashboard", Screen.Dashboard.route, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-    BottomNavItem("Expenses", Screen.ExpenseList.route, Icons.Filled.Receipt, Icons.Outlined.Receipt),
-    BottomNavItem("Trips", Screen.TripList.route, Icons.Filled.FlightTakeoff, Icons.Outlined.FlightTakeoff),
-    BottomNavItem("Reports", Screen.ReportList.route, Icons.Filled.Description, Icons.Outlined.Description),
-    BottomNavItem("Analytics", Screen.Analytics.route, Icons.Filled.Analytics, Icons.Outlined.Analytics),
+    BottomNavItem("Dashboard", Screen.Dashboard.route, AppIcons.Dashboard, AppIcons.DashboardOutlined),
+    BottomNavItem("Expenses", Screen.ExpenseList.route, AppIcons.Receipt, AppIcons.ReceiptOutlined),
+    BottomNavItem("Trips", Screen.TripList.route, AppIcons.FlightTakeoff, AppIcons.FlightTakeoffOutlined),
+    BottomNavItem("Reports", Screen.ReportList.route, AppIcons.Description, AppIcons.DescriptionOutlined),
+    BottomNavItem("Analytics", Screen.Analytics.route, AppIcons.Analytics, AppIcons.AnalyticsOutlined),
     BottomNavItem("Settings", Screen.Settings.route, Icons.Filled.Settings, Icons.Outlined.Settings)
 )
 

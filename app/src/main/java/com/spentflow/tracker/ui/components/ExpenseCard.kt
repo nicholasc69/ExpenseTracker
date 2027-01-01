@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.Expense
 import com.spentflow.tracker.data.model.Trip
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
@@ -97,7 +97,7 @@ fun ExpenseCard(
             ) {
                 if (expense.receiptUris.isNotEmpty()) {
                     Icon(
-                        imageVector = Icons.Default.AttachFile,
+                        imageVector = AppIcons.AttachFile,
                         contentDescription = "Receipt Attached",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(if (expense.receiptUris.size > 1) 16.dp else 22.dp)

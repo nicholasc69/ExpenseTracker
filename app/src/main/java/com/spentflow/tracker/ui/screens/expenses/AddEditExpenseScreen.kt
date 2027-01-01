@@ -32,13 +32,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AddAPhoto
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -94,6 +90,7 @@ import com.spentflow.tracker.ui.components.ReportSelector
 import com.spentflow.tracker.ui.components.TripSelector
 import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.utils.CameraCaptureHelper
 import com.spentflow.tracker.utils.CurrencyUtils
@@ -484,7 +481,7 @@ fun AddEditExpenseScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                        imageVector = AppIcons.AutoAwesome,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(28.dp)
@@ -541,7 +538,7 @@ fun AddEditExpenseScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.AddAPhoto,
+                                    imageVector = AppIcons.AddAPhoto,
                                     contentDescription = "Take Photo",
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -563,7 +560,7 @@ fun AddEditExpenseScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.PhotoLibrary,
+                                    imageVector = AppIcons.PhotoLibrary,
                                     contentDescription = "Choose from Gallery",
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -710,7 +707,7 @@ fun AddEditExpenseScreen(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.CalendarToday,
+                    imageVector = AppIcons.CalendarToday,
                     contentDescription = "Select Date",
                     modifier = Modifier.size(18.dp)
                 )

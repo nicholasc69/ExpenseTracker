@@ -24,8 +24,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,6 +56,7 @@ import coil.compose.AsyncImage
 import com.spentflow.tracker.ui.adaptive.FoldablePosture
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.adaptive.TabletopSplitLayout
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import kotlinx.coroutines.launch
 
@@ -215,7 +214,7 @@ fun ReceiptViewerDialog(
                             .background(Color.Black.copy(alpha = 0.65f))
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronLeft,
+                            imageVector = AppIcons.ChevronLeft,
                             contentDescription = "Previous Photo",
                             tint = Color.White
                         )
@@ -234,7 +233,7 @@ fun ReceiptViewerDialog(
                             .background(Color.Black.copy(alpha = 0.65f))
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = AppIcons.ChevronRight,
                             contentDescription = "Next Photo",
                             tint = Color.White
                         )
@@ -326,7 +325,7 @@ fun ReceiptViewerDialog(
                                         },
                                         enabled = pagerState.currentPage > 0
                                     ) {
-                                        Icon(imageVector = Icons.Default.ChevronLeft, contentDescription = null, tint = Color.White)
+                                        Icon(imageVector = AppIcons.ChevronLeft, contentDescription = null, tint = Color.White)
                                         Text("Previous", color = Color.White)
                                     }
 
@@ -337,7 +336,7 @@ fun ReceiptViewerDialog(
                                         enabled = pagerState.currentPage < receiptUris.lastIndex
                                     ) {
                                         Text("Next", color = Color.White)
-                                        Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = Color.White)
+                                        Icon(imageVector = AppIcons.ChevronRight, contentDescription = null, tint = Color.White)
                                     }
                                 }
                             }

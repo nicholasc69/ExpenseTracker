@@ -17,8 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +48,7 @@ import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.components.ReceiptScannerModal
 import com.spentflow.tracker.ui.screens.reports.ReportViewModel
 import com.spentflow.tracker.ui.screens.trips.TripViewModel
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.OcrScanResult
 
@@ -124,7 +123,7 @@ fun ExpenseListScreen(
                         contentColor = Color.Black,
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Scan Receipt")
+                        Icon(imageVector = AppIcons.AutoAwesome, contentDescription = "Scan Receipt")
                     }
 
                     FloatingActionButton(
@@ -243,7 +242,7 @@ fun ExpenseListScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    imageVector = Icons.Default.Receipt,
+                                    imageVector = AppIcons.Receipt,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(48.dp)

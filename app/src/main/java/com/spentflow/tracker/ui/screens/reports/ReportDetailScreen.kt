@@ -30,9 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.TableView
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,6 +80,7 @@ import com.spentflow.tracker.ui.components.PdfPreviewModal
 import com.spentflow.tracker.ui.components.ReceiptViewerDialog
 import com.spentflow.tracker.ui.components.StatusBadge
 import com.spentflow.tracker.ui.theme.AmberPending
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.ElectricBlue
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
@@ -379,7 +377,7 @@ fun ReportDetailScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.TableView, contentDescription = null)
+                        Icon(imageVector = AppIcons.TableView, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Export CSV")
                     }
@@ -394,7 +392,7 @@ fun ReportDetailScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.Black)
+                        Icon(imageVector = AppIcons.PictureAsPdf, contentDescription = null, tint = Color.Black)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Preview PDF", color = Color.Black, fontWeight = FontWeight.Bold)
                     }
@@ -454,13 +452,13 @@ fun ReportDetailScreen(
                 },
                 actions = {
                     IconButton(onClick = { showExportLayoutSheet = true }, enabled = !isExporting) {
-                        Icon(imageVector = Icons.Default.Tune, contentDescription = "Customize Export Layout", tint = MaterialTheme.colorScheme.primary)
+                        Icon(imageVector = AppIcons.Tune, contentDescription = "Customize Export Layout", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = { triggerCsvExport() }, enabled = !isExporting) {
-                        Icon(imageVector = Icons.Default.TableView, contentDescription = "Export CSV", tint = MaterialTheme.colorScheme.primary)
+                        Icon(imageVector = AppIcons.TableView, contentDescription = "Export CSV", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = { triggerPdfPreview() }, enabled = !isExporting) {
-                        Icon(imageVector = Icons.Default.PictureAsPdf, contentDescription = "Preview & Share PDF", tint = MaterialTheme.colorScheme.primary)
+                        Icon(imageVector = AppIcons.PictureAsPdf, contentDescription = "Preview & Share PDF", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = { showDeleteConfirm = true }, enabled = !isExporting) {
                         Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete Report", tint = CoralWarning)

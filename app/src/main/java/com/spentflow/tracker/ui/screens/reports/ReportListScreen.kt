@@ -16,9 +16,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -39,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.ReportCard
+import com.spentflow.tracker.ui.theme.AppIcons
 
 /**
  * Displays the list of expense reports with sorting controls, compact/detailed card layout toggling,
@@ -113,7 +111,7 @@ fun ReportListScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { viewModel.toggleCompactLayout() }) {
                             Icon(
-                                imageVector = if (uiState.isCompactLayout) Icons.Default.ViewAgenda else Icons.Default.ViewHeadline,
+                                imageVector = if (uiState.isCompactLayout) AppIcons.ViewAgenda else AppIcons.ViewHeadline,
                                 contentDescription = if (uiState.isCompactLayout) "Switch to Detailed Cards" else "Switch to Compact Cards",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -168,7 +166,7 @@ fun ReportListScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    imageVector = Icons.Default.Description,
+                                    imageVector = AppIcons.Description,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(48.dp)
@@ -229,7 +227,7 @@ fun ReportListScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Default.Description,
+                                imageVector = AppIcons.Description,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(48.dp)

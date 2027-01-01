@@ -31,16 +31,8 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SmartButton
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +77,7 @@ import com.spentflow.tracker.data.model.PdfPaperSize
 import com.spentflow.tracker.data.model.ReceiptAppendixLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.CurrencyDropdown
+import com.spentflow.tracker.ui.theme.AppIcons
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.AppIconVariant
@@ -208,7 +201,7 @@ fun SettingsScreen(
                         trailingIcon = {
                             IconButton(onClick = { showExportPassphrase = !showExportPassphrase }) {
                                 Icon(
-                                    imageVector = if (showExportPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    imageVector = if (showExportPassphrase) AppIcons.VisibilityOff else AppIcons.Visibility,
                                     contentDescription = if (showExportPassphrase) "Hide passphrase" else "Show passphrase"
                                 )
                             }
@@ -299,7 +292,7 @@ fun SettingsScreen(
                             trailingIcon = {
                                 IconButton(onClick = { showRestorePassphrase = !showRestorePassphrase }) {
                                     Icon(
-                                        imageVector = if (showRestorePassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        imageVector = if (showRestorePassphrase) AppIcons.VisibilityOff else AppIcons.Visibility,
                                         contentDescription = if (showRestorePassphrase) "Hide passphrase" else "Show passphrase"
                                     )
                                 }
@@ -411,7 +404,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(imageVector = Icons.Default.Paid, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(imageVector = AppIcons.Paid, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
@@ -492,7 +485,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.SmartButton,
+                        imageVector = AppIcons.SmartButton,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
@@ -638,7 +631,7 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(imageVector = AppIcons.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
@@ -805,7 +798,7 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(imageVector = AppIcons.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
@@ -835,7 +828,7 @@ fun SettingsScreen(
                     enabled = !isBackupProcessing,
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null)
+                    Icon(imageVector = AppIcons.CloudUpload, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Export Encrypted Backup")
                 }
@@ -854,7 +847,7 @@ fun SettingsScreen(
                     enabled = !isBackupProcessing,
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null)
+                    Icon(imageVector = AppIcons.CloudDownload, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Restore Data from Backup File")
                 }
@@ -883,7 +876,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralWarning)
                 ) {
-                    Icon(imageVector = Icons.Default.DeleteSweep, contentDescription = null, tint = CoralWarning)
+                    Icon(imageVector = AppIcons.DeleteSweep, contentDescription = null, tint = CoralWarning)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Clear All Database Records")
                 }

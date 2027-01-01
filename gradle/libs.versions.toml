@@ -14,7 +14,7 @@ room = "2.8.5"
 ksp = "2.3.16"
 coroutines = "1.11.0"
 coil = "2.7.0"
-iconsExtended = "1.7.8"
+iconsCore = "1.7.8"
 mlkitTextRecognition = "16.0.1"
 exifinterface = "1.4.2"
 orgJson = "20261213"
@@ -44,7 +44,7 @@ androidx-material3 = { group = "androidx.compose.material3", name = "material3" 
 androidx-material3-windowsizeclass = { group = "androidx.compose.material3", name = "material3-window-size-class" }
 androidx-window = { group = "androidx.window", name = "window", version.ref = "window" }
 androidx-window-testing = { group = "androidx.window", name = "window-testing", version.ref = "window" }
-androidx-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended", version.ref = "iconsExtended" }
+androidx-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core", version.ref = "iconsCore" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 
 # Room
