@@ -499,7 +499,7 @@ fun AddEditExpenseScreen(
                         Text(
                             text = "Auto-extract merchant, total, date & category (supports front & back)",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }

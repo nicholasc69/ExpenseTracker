@@ -31,24 +31,36 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = DarkOnSurface,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkOnSurfaceVariant,
-    error = CoralWarning
+    error = CoralWarningDark
 )
 
-/** Brand Material 3 light color scheme built from SpentFlow emerald, electric blue, and light slate tokens. */
+/** Brand Material 3 light color scheme built from SpentFlow high-contrast slate and deep emerald tokens. */
 private val LightColorScheme = lightColorScheme(
     primary = EmeraldDark,
     onPrimary = Color.White,
     primaryContainer = EmeraldLight,
-    onPrimaryContainer = EmeraldDark,
+    onPrimaryContainer = EmeraldDeep,
     secondary = ElectricBlue,
     onSecondary = Color.White,
+    secondaryContainer = LightSecondaryContainer,
+    onSecondaryContainer = LightOnSecondaryContainer,
     background = LightBackground,
     onBackground = LightOnSurface,
     surface = LightSurface,
     onSurface = LightOnSurface,
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightOnSurfaceVariant,
-    error = CoralWarning
+    surfaceContainerLowest = LightSurface,
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainer = LightSurfaceContainer,
+    surfaceContainerHigh = LightSurfaceContainerHigh,
+    surfaceContainerHighest = LightSurfaceContainerHighest,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant,
+    error = CoralWarning,
+    onError = Color.White,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightOnErrorContainer
 )
 
 /**
@@ -75,7 +87,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun ExpenseTrackerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

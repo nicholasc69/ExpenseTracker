@@ -45,7 +45,6 @@ import com.spentflow.tracker.data.model.TripStatus
 import com.spentflow.tracker.ui.adaptive.HingeAwareTwoPaneLayout
 import com.spentflow.tracker.ui.adaptive.LocalAdaptiveLayoutInfo
 import com.spentflow.tracker.ui.components.TripCard
-import com.spentflow.tracker.ui.theme.EmeraldPrimary
 
 /**
  * Displays the list of business trips with [TripStatus] filter chips, trip creation via
@@ -112,12 +111,12 @@ fun TripListScreen(
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = { showCreateDialog = true },
-                    containerColor = EmeraldPrimary
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Create Trip",
-                        tint = MaterialTheme.colorScheme.onPrimary
+                        contentDescription = "Create Trip"
                     )
                 }
             }
@@ -184,7 +183,7 @@ fun TripListScreen(
 
                 if (uiState.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = EmeraldPrimary)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 } else if (uiState.filteredTrips.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -192,7 +191,7 @@ fun TripListScreen(
                             Icon(
                                 imageVector = Icons.Default.FlightTakeoff,
                                 contentDescription = null,
-                                tint = EmeraldPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(16.dp)
                             )
                             Text(

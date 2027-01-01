@@ -5,8 +5,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import com.spentflow.tracker.BuildConfig
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.util.UUID
 
 /**
@@ -33,21 +33,30 @@ object ReceiptImageStorage {
     /**
      * Saves a receipt image into internal app storage (`filesDir/receipts/`), re-encoding
      * as an EXIF-oriented, downscaled JPEG (max [MAX_STORED_DIMENSION] px, quality [JPEG_QUALITY])
-     * to strip sensitive GPS/device EXIF metadata and cap disk footprint.
+     * in memory to strip sensitive GPS/device EXIF metadata, and encrypting the bytes at rest via
+     * [ReceiptCrypto] (Android Keystore AES-256-GCM) before writing to disk.
      *
      * If [sourceUri] already resolves inside `filesDir/receipts/`, returns it unchanged without
-     * duplicating the file. Falls back to a bounded raw stream copy (capped at [MAX_RAW_FALLBACK_BYTES])
-     * if bitmap re-encoding fails so valid receipts are never silently dropped.
+     * duplicating the file (encrypting it in place if it was a legacy plaintext file). Falls back
+     * to a bounded raw stream copy (capped at [MAX_RAW_FALLBACK_BYTES]) encrypted via [ReceiptCrypto]
+     * if bitmap re-encoding fails. Immediately removes the source file if it was a temporary capture
+     * inside `cacheDir/camera_captures/`.
      *
      * @param context Context used to resolve `filesDir` and read [sourceUri].
      * @param sourceUri Source image URI (`content://` or `file://`).
-     * @return `file://` URI string of the persisted receipt image, or `null` if [sourceUri] cannot
-     *   be read, is empty, or exceeds the raw fallback size cap.
+     * @return `file://` URI string of the persisted encrypted receipt image, or `null` on failure.
      */
     fun saveReceiptImageLocally(context: Context, sourceUri: Uri): String? {
         return try {
             val receiptsDir = File(context.filesDir, RECEIPTS_DIR_NAME).apply { mkdirs() }
             if (isUriInsideReceiptsDir(sourceUri, receiptsDir)) {
+                sourceUri.path?.let { existingPath ->
+                    val existingFile = File(existingPath)
+                    if (!ReceiptCrypto.isEncryptedFile(existingFile)) {
+                        val plainBytes = existingFile.readBytes()
+                        ReceiptCrypto.encryptAndWriteFile(existingFile, plainBytes)
+                    }
+                }
                 return sourceUri.toString()
             }
 
@@ -56,44 +65,44 @@ object ReceiptImageStorage {
 
             val decoded = CameraCaptureHelper.decodeSampledBitmap(context, sourceUri, MAX_STORED_DIMENSION)
             if (decoded != null) {
-                var written = false
-                try {
-                    FileOutputStream(permanentFile).use { output ->
-                        written = decoded.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
-                        output.flush()
-                    }
+                val jpegBytes: ByteArray? = try {
+                    val baos = ByteArrayOutputStream()
+                    val compressed = decoded.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, baos)
+                    if (compressed) baos.toByteArray() else null
                 } finally {
                     if (!decoded.isRecycled) {
                         decoded.recycle()
                     }
                 }
 
-                if (written && permanentFile.exists() && permanentFile.length() > 0L) {
+                if (jpegBytes != null && jpegBytes.isNotEmpty() &&
+                    ReceiptCrypto.encryptAndWriteFile(permanentFile, jpegBytes)
+                ) {
+                    deleteTempCameraCaptureIfApplicable(context, sourceUri)
                     return Uri.fromFile(permanentFile).toString()
                 }
                 permanentFile.delete()
             }
 
-            // Fallback: copy raw bytes from stream if bitmap decode failed on an unusual format
-            val copiedBytes = CameraCaptureHelper.openInputStreamSafe(context, sourceUri)?.use { input ->
-                FileOutputStream(permanentFile).use { output ->
-                    val buffer = ByteArray(8192)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        total += read
-                        if (total > MAX_RAW_FALLBACK_BYTES) {
-                            return@use -1L
-                        }
-                        output.write(buffer, 0, read)
+            // Fallback: copy raw bytes from stream into bounded memory buffer, then encrypt to disk
+            val rawBytes = CameraCaptureHelper.openInputStreamSafe(context, sourceUri)?.use { input ->
+                val baos = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    total += read
+                    if (total > MAX_RAW_FALLBACK_BYTES) {
+                        return@use null
                     }
-                    output.flush()
-                    total
+                    baos.write(buffer, 0, read)
                 }
-            } ?: 0L
+                if (total > 0L) baos.toByteArray() else null
+            }
 
-            if (copiedBytes > 0L && permanentFile.exists() && permanentFile.length() > 0L) {
+            if (rawBytes != null && ReceiptCrypto.encryptAndWriteFile(permanentFile, rawBytes)) {
+                deleteTempCameraCaptureIfApplicable(context, sourceUri)
                 Uri.fromFile(permanentFile).toString()
             } else {
                 permanentFile.delete()
@@ -104,6 +113,38 @@ object ReceiptImageStorage {
                 Log.w(TAG, "Failed to save receipt image locally: ${e.javaClass.simpleName}", e)
             }
             null
+        }
+    }
+
+    /**
+     * Encrypts any legacy plaintext receipt files remaining in `filesDir/receipts/` in place
+     * so existing receipt URIs stay valid while protecting all photos at rest.
+     *
+     * @param context Context used to resolve `filesDir/receipts/`.
+     */
+    fun migrateLegacyPlaintextReceipts(context: Context) {
+        try {
+            val receiptsDir = File(context.filesDir, RECEIPTS_DIR_NAME)
+            if (receiptsDir.isDirectory) {
+                ReceiptCrypto.migratePlaintextReceiptsInDir(receiptsDir)
+            }
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Legacy receipt encryption migration failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun deleteTempCameraCaptureIfApplicable(context: Context, sourceUri: Uri) {
+        try {
+            val fileName = sourceUri.lastPathSegment ?: return
+            val capturesDir = File(context.cacheDir, CAMERA_CAPTURES_DIR_NAME).canonicalFile
+            val candidate = File(capturesDir, fileName).canonicalFile
+            if (candidate.parentFile == capturesDir && candidate.isFile) {
+                candidate.delete()
+            }
+        } catch (_: Exception) {
+            // Best-effort removal of plaintext temp capture
         }
     }
 

@@ -21,6 +21,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 object BackupCrypto {
 
+    /** Minimum required passphrase length when creating new encrypted backup exports. */
+    const val MIN_PASSPHRASE_LENGTH = 8
+
     private const val FORMAT_MARKER = "spentflow-encrypted-backup"
     private const val ENVELOPE_VERSION = 1
     private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
@@ -57,13 +60,15 @@ object BackupCrypto {
      * every call via [SecureRandom].
      *
      * @param plaintext UTF-8 backup JSON string to encrypt.
-     * @param passphrase Non-empty user passphrase used to derive the 256-bit AES key.
+     * @param passphrase User passphrase (at least [MIN_PASSPHRASE_LENGTH] characters) used to derive the 256-bit AES key.
      * @return Pretty-printed JSON envelope containing KDF metadata and Base64-encoded salt, IV, and ciphertext.
-     * @throws IllegalArgumentException if [passphrase] is empty.
+     * @throws IllegalArgumentException if [passphrase] is shorter than [MIN_PASSPHRASE_LENGTH].
      * @throws java.security.GeneralSecurityException if the underlying JCA cipher or KDF provider fails.
      */
     fun encrypt(plaintext: String, passphrase: String): String {
-        require(passphrase.isNotEmpty()) { "Passphrase cannot be empty" }
+        require(passphrase.length >= MIN_PASSPHRASE_LENGTH) {
+            "Passphrase must be at least $MIN_PASSPHRASE_LENGTH characters"
+        }
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }

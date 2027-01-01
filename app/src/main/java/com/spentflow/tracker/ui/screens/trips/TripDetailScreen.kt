@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spentflow.tracker.ui.components.ExpenseCard
 import com.spentflow.tracker.ui.theme.CoralWarning
-import com.spentflow.tracker.ui.theme.EmeraldDark
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
@@ -201,7 +200,7 @@ fun TripDetailScreen(
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(imageVector = Icons.Default.FlightTakeoff, contentDescription = null, tint = EmeraldPrimary)
+                            Icon(imageVector = Icons.Default.FlightTakeoff, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = trip.destination,
@@ -229,7 +228,7 @@ fun TripDetailScreen(
                                 Text(
                                     text = "Fixed Rate: 1 ${trip.currency} = ${trip.customExchangeRate} $targetHome",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = EmeraldDark
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             } else {
                                 Text(
@@ -262,7 +261,7 @@ fun TripDetailScreen(
                                 Text("Total Trip Cost", style = MaterialTheme.typography.labelMedium)
                                 Text(
                                     text = CurrencyUtils.formatAmount(totalInHome, uiState.homeCurrency),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = EmeraldDark)
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 )
                             }
                         }

@@ -24,7 +24,10 @@ import androidx.exifinterface.media.ExifInterface
 import com.spentflow.tracker.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
+import java.nio.ByteBuffer
 import kotlin.math.sqrt
 
 /**
@@ -296,7 +299,12 @@ object CameraCaptureHelper {
         return try {
             val source = if (uri.scheme == "file" || (uri.scheme == null && uri.path?.startsWith("/") == true)) {
                 val file = uri.path?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L } ?: return null
-                ImageDecoder.createSource(file)
+                if (ReceiptCrypto.isEncryptedFile(file)) {
+                    val decrypted = ReceiptCrypto.readDecryptedBytes(file) ?: return null
+                    ImageDecoder.createSource(ByteBuffer.wrap(decrypted))
+                } else {
+                    ImageDecoder.createSource(file)
+                }
             } else {
                 ImageDecoder.createSource(context.contentResolver, uri)
             }
@@ -436,9 +444,14 @@ object CameraCaptureHelper {
      * @param uri Target image URI.
      * @return Open input stream, or `null` if the file does not exist or cannot be opened.
      */
-    internal fun openInputStreamSafe(context: Context, uri: Uri) =
+    internal fun openInputStreamSafe(context: Context, uri: Uri): InputStream? =
         if ((uri.scheme == "file" || (uri.scheme == null && uri.path?.startsWith("/") == true)) && !uri.path.isNullOrBlank()) {
-            File(uri.path!!).takeIf { it.isFile }?.inputStream()
+            val file = File(uri.path!!).takeIf { it.isFile }
+            when {
+                file == null -> null
+                ReceiptCrypto.isEncryptedFile(file) -> ReceiptCrypto.readDecryptedBytes(file)?.let { ByteArrayInputStream(it) }
+                else -> file.inputStream()
+            }
         } else {
             context.contentResolver.openInputStream(uri)
         }

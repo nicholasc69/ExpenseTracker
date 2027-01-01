@@ -469,7 +469,7 @@ private fun SummaryStatCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
-                color = contentColor.copy(alpha = 0.8f)
+                color = contentColor
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -484,7 +484,7 @@ private fun SummaryStatCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                color = contentColor.copy(alpha = 0.7f)
+                color = contentColor
             )
         }
     }

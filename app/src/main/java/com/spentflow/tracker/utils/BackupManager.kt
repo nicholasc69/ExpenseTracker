@@ -191,29 +191,28 @@ class BackupManager(
     }
 
     /**
-     * Generates a full database backup and writes it as UTF-8 to the destination document [uri]
-     * on [Dispatchers.IO].
+     * Generates a full database backup, encrypts it with [BackupCrypto.encrypt] (`AES-256-GCM`),
+     * and writes it as UTF-8 to the destination document [uri] on [Dispatchers.IO].
      *
-     * When [passphrase] is non-null and non-empty, the JSON payload is encrypted via
-     * [BackupCrypto.encrypt] prior to writing.
+     * Encryption is mandatory for all new backup exports; requests with a passphrase shorter than
+     * [BackupCrypto.MIN_PASSPHRASE_LENGTH] are rejected without writing to [uri].
      *
      * @param context Context whose `ContentResolver` is used to open [uri] for writing.
      * @param uri Target Storage Access Framework (or content) URI.
-     * @param passphrase Optional encryption passphrase; omit or pass blank for plaintext JSON.
-     * @return `true` if the backup was written and flushed successfully, or `false` on error.
+     * @param passphrase Mandatory encryption passphrase (at least [BackupCrypto.MIN_PASSPHRASE_LENGTH] chars).
+     * @return `true` if the encrypted backup was written and flushed successfully, or `false` on error.
      */
     suspend fun exportBackupToUri(
         context: Context,
         uri: Uri,
-        passphrase: String? = null
+        passphrase: String
     ): Boolean = withContext(Dispatchers.IO) {
+        if (passphrase.length < BackupCrypto.MIN_PASSPHRASE_LENGTH) {
+            return@withContext false
+        }
         try {
             val plainJson = createBackupJson()
-            val payload = if (!passphrase.isNullOrEmpty()) {
-                BackupCrypto.encrypt(plainJson, passphrase)
-            } else {
-                plainJson
-            }
+            val payload = BackupCrypto.encrypt(plainJson, passphrase)
             val outputStream = context.contentResolver.openOutputStream(uri) ?: return@withContext false
             outputStream.use { stream ->
                 OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->

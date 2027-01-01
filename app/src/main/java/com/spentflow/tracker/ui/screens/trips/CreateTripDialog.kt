@@ -112,7 +112,7 @@ fun CreateTripDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(text = suggestion.displayName, fontWeight = FontWeight.Bold)
-                                        Text(text = suggestion.currencyCode, color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                                        Text(text = suggestion.currencyCode, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     }
                                 },
                                 onClick = {

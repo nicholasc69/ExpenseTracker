@@ -1,17 +1,22 @@
 package com.spentflow.tracker.data.local
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.spentflow.tracker.BuildConfig
 import com.spentflow.tracker.data.local.dao.ExpenseDao
 import com.spentflow.tracker.data.local.dao.ReportDao
 import com.spentflow.tracker.data.local.dao.TripDao
 import com.spentflow.tracker.data.local.entity.ExpenseEntity
 import com.spentflow.tracker.data.local.entity.ReportEntity
 import com.spentflow.tracker.data.local.entity.TripEntity
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
 
 /**
  * Room persistence database for SpentFlow (schema version 4).
@@ -48,8 +53,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tripDao(): TripDao
 
     companion object {
+        private const val TAG = "AppDatabase"
+        private const val DATABASE_NAME = "spentflow_tracker.db"
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        @Volatile
+        private var sqlCipherLoaded = false
 
         /**
          * Room migration upgrading the database schema from version 3 to version 4.
@@ -167,22 +178,138 @@ abstract class AppDatabase : RoomDatabase() {
         /**
          * Returns the process-wide singleton [AppDatabase] instance, creating it lazily if needed.
          *
-         * Uses double-checked locking to guarantee thread-safe initialization with
-         * `context.applicationContext` and registers [MIGRATION_3_4].
+         * Encrypts the SQLite database at rest using SQLCipher (`net.zetetic:sqlcipher-android`)
+         * with a 256-bit passphrase wrapped in Android Keystore via [DatabaseKeyManager]. Any
+         * pre-existing plaintext `spentflow_tracker.db` on upgrading devices is migrated in-place
+         * via `sqlcipher_export` (preserving `PRAGMA user_version`) before Room opens it.
          *
          * @param context Any Android [Context]; its application context is retained.
          * @return The initialized [AppDatabase] singleton.
          */
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "spentflow_tracker.db"
+                INSTANCE ?: run {
+                    val appContext = context.applicationContext
+                    ensureSqlCipherLoaded()
+                    val passphraseBytes = DatabaseKeyManager.getOrCreateDatabasePassphrase(appContext)
+                    migrateLegacyPlaintextDatabaseIfNeeded(appContext, DATABASE_NAME, passphraseBytes)
+                    val factory = SupportOpenHelperFactory(passphraseBytes)
+                    Room.databaseBuilder(
+                        appContext,
+                        AppDatabase::class.java,
+                        DATABASE_NAME
+                    )
+                        .openHelperFactory(factory)
+                        .addMigrations(MIGRATION_3_4)
+                        .build()
+                        .also { INSTANCE = it }
+                }
+            }
+        }
+
+        private fun ensureSqlCipherLoaded() {
+            if (!sqlCipherLoaded) {
+                System.loadLibrary("sqlcipher")
+                sqlCipherLoaded = true
+            }
+        }
+
+        /**
+         * Detects an unencrypted legacy SQLite database file and converts it in-place into a
+         * SQLCipher-encrypted database while preserving schema `user_version`.
+         */
+        private fun migrateLegacyPlaintextDatabaseIfNeeded(
+            context: Context,
+            dbName: String,
+            passphraseBytes: ByteArray
+        ) {
+            val dbFile = context.getDatabasePath(dbName)
+            if (!DatabaseKeyManager.isPlaintextSqliteFile(dbFile)) return
+
+            val parentDir = dbFile.parentFile ?: return
+            val tempEncryptedFile = File(parentDir, "$dbName.encrypting.tmp")
+            if (tempEncryptedFile.exists()) {
+                tempEncryptedFile.delete()
+            }
+
+            val passphraseStr = String(passphraseBytes, Charsets.UTF_8)
+            var plaintextDb: SQLiteDatabase? = null
+            try {
+                plaintextDb = SQLiteDatabase.openDatabase(
+                    dbFile.absolutePath,
+                    ByteArray(0),
+                    null,
+                    SQLiteDatabase.OPEN_READWRITE,
+                    null
                 )
-                    .addMigrations(MIGRATION_3_4)
-                    .build()
-                    .also { INSTANCE = it }
+                val currentVersion = plaintextDb.version
+
+                // Flush any pending WAL frames into the main DB file before exporting
+                plaintextDb.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+
+                plaintextDb.execSQL(
+                    "ATTACH DATABASE ? AS encrypted KEY ?",
+                    arrayOf<Any>(tempEncryptedFile.absolutePath, passphraseStr)
+                )
+                plaintextDb.rawQuery("SELECT sqlcipher_export('encrypted')", null).use { it.moveToFirst() }
+                plaintextDb.execSQL("PRAGMA encrypted.user_version = $currentVersion")
+                plaintextDb.execSQL("DETACH DATABASE encrypted")
+                plaintextDb.close()
+                plaintextDb = null
+
+                check(tempEncryptedFile.isFile && tempEncryptedFile.length() > 0L) {
+                    "Encrypted database export produced an empty file"
+                }
+                check(!DatabaseKeyManager.isPlaintextSqliteFile(tempEncryptedFile)) {
+                    "Migrated database unexpectedly retained plaintext SQLite header"
+                }
+
+                // Verify the newly encrypted database opens cleanly with the target passphrase
+                val verifyDb = SQLiteDatabase.openDatabase(
+                    tempEncryptedFile.absolutePath,
+                    passphraseBytes,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY,
+                    null
+                )
+                try {
+                    check(verifyDb.version == currentVersion) {
+                        "Migrated database user_version mismatch: expected $currentVersion, got ${verifyDb.version}"
+                    }
+                } finally {
+                    verifyDb.close()
+                }
+
+                // Remove old plaintext DB and any stale journal/WAL sidecars, then swap in encrypted DB
+                deleteSqliteSidecars(dbFile)
+                check(dbFile.delete()) { "Failed to remove legacy plaintext database file" }
+                if (!tempEncryptedFile.renameTo(dbFile)) {
+                    tempEncryptedFile.copyTo(dbFile, overwrite = true)
+                    tempEncryptedFile.delete()
+                }
+                deleteSqliteSidecars(tempEncryptedFile)
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, "Failed to migrate plaintext database to SQLCipher: ${e.javaClass.simpleName}", e)
+                }
+                tempEncryptedFile.delete()
+                deleteSqliteSidecars(tempEncryptedFile)
+                throw IllegalStateException("Unable to encrypt existing local database", e)
+            } finally {
+                try {
+                    plaintextDb?.close()
+                } catch (_: Exception) {
+                    // Ignore close error on cleanup
+                }
+            }
+        }
+
+        private fun deleteSqliteSidecars(baseFile: File) {
+            listOf("-wal", "-shm", "-journal").forEach { suffix ->
+                val sidecar = File("${baseFile.absolutePath}$suffix")
+                if (sidecar.exists()) {
+                    sidecar.delete()
+                }
             }
         }
     }

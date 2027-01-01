@@ -88,6 +88,7 @@ import com.spentflow.tracker.ui.components.CurrencyDropdown
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.AppIconVariant
+import com.spentflow.tracker.utils.BackupCrypto
 import com.spentflow.tracker.utils.DateUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,6 +128,7 @@ fun SettingsScreen(
     // Passphrases intentionally remain in volatile `remember` so secrets never enter savedInstanceState Bundles.
     var pendingExportUriString by rememberSaveable { mutableStateOf<String?>(null) }
     val exportPassphraseState = remember { TextFieldState() }
+    val confirmExportPassphraseState = remember { TextFieldState() }
     var showExportPassphrase by remember { mutableStateOf(false) }
 
     var pendingRestoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
@@ -145,6 +147,7 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             exportPassphraseState.clearText()
+            confirmExportPassphraseState.clearText()
             showExportPassphrase = false
             pendingExportUriString = uri.toString()
         }
@@ -164,23 +167,35 @@ fun SettingsScreen(
         }
     }
 
-    // Export Backup Passphrase Dialog (optional AES-256-GCM encryption)
+    // Export Backup Passphrase Dialog (mandatory AES-256-GCM encryption)
     pendingExportUriString?.let { uriStr ->
+        val rawPassphrase = exportPassphraseState.text.toString()
+        val rawConfirm = confirmExportPassphraseState.text.toString()
+        val isLengthValid = rawPassphrase.length >= BackupCrypto.MIN_PASSPHRASE_LENGTH
+        val isMatchValid = rawConfirm.isNotEmpty() && rawPassphrase == rawConfirm
+        val showLengthError = rawPassphrase.isNotEmpty() && !isLengthValid
+        val showMismatchError = rawConfirm.isNotEmpty() && rawPassphrase != rawConfirm
+
         AlertDialog(
             onDismissRequest = {
                 pendingExportUriString = null
                 exportPassphraseState.clearText()
+                confirmExportPassphraseState.clearText()
             },
-            title = { Text("Export Database Backup") },
+            title = { Text("Export Encrypted Backup") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Optionally enter a passphrase to encrypt this backup with AES-256-GCM. Leave blank to export standard JSON.",
+                        text = "All backups are encrypted with AES-256-GCM. Enter a passphrase of at least ${BackupCrypto.MIN_PASSPHRASE_LENGTH} characters to protect this export.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     OutlinedSecureTextField(
                         state = exportPassphraseState,
-                        label = { Text("Encryption Passphrase (Optional)") },
+                        label = { Text("Encryption Passphrase *") },
+                        isError = showLengthError,
+                        supportingText = if (showLengthError) {
+                            { Text("Minimum ${BackupCrypto.MIN_PASSPHRASE_LENGTH} characters required") }
+                        } else null,
                         textObfuscationMode = if (showExportPassphrase) {
                             TextObfuscationMode.Visible
                         } else {
@@ -201,20 +216,41 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
+                    OutlinedSecureTextField(
+                        state = confirmExportPassphraseState,
+                        label = { Text("Confirm Passphrase *") },
+                        isError = showMismatchError,
+                        supportingText = if (showMismatchError) {
+                            { Text("Passphrases do not match") }
+                        } else null,
+                        textObfuscationMode = if (showExportPassphrase) {
+                            TextObfuscationMode.Visible
+                        } else {
+                            TextObfuscationMode.Hidden
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val exportSecret = exportPassphraseState.text.toString().takeIf { it.isNotEmpty() }
+                        val exportSecret = exportPassphraseState.text.toString()
                         pendingExportUriString = null
                         exportPassphraseState.clearText()
+                        confirmExportPassphraseState.clearText()
                         viewModel.exportBackup(uriStr.toUri(), exportSecret)
                     },
+                    enabled = isLengthValid && isMatchValid,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                 ) {
                     Text(
-                        text = if (exportPassphraseState.text.isNotEmpty()) "Export Encrypted" else "Export JSON",
+                        text = "Export Encrypted",
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )
@@ -225,6 +261,7 @@ fun SettingsScreen(
                     onClick = {
                         pendingExportUriString = null
                         exportPassphraseState.clearText()
+                        confirmExportPassphraseState.clearText()
                     }
                 ) {
                     Text("Cancel")
@@ -413,7 +450,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = EmeraldPrimary)
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
@@ -558,7 +595,7 @@ fun SettingsScreen(
                                     Text(
                                         text = "Tap to apply",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -776,7 +813,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Export & restore database (optional AES-256-GCM encryption)",
+                            text = "Export & restore database (mandatory AES-256-GCM encryption)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -800,7 +837,7 @@ fun SettingsScreen(
                 ) {
                     Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Export Backup (JSON / Encrypted)")
+                    Text("Export Encrypted Backup")
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

@@ -35,6 +35,21 @@ class BackupSecurityTest {
         assertTrue("Decryption with wrong passphrase must fail", failed)
     }
 
+    /** Verifies mandatory passphrase length enforcement rejects empty and short passphrases on export. */
+    @Test
+    fun testEncryptRejectsEmptyOrShortPassphrase() {
+        val sampleJson = """{"version":2,"trips":[],"reports":[],"expenses":[]}"""
+        listOf("", "1234", "1234567").forEach { weakPassphrase ->
+            var rejected = false
+            try {
+                BackupCrypto.encrypt(sampleJson, weakPassphrase)
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("Passphrase of length ${weakPassphrase.length} must be rejected", rejected)
+        }
+    }
+
     /** Verifies malformed, unrelated, or unsupported-version JSON payloads are rejected safely. */
     @Test
     fun testEmptyOrUnrelatedJsonIsRejectedWithoutWipingDatabase() {

@@ -85,7 +85,6 @@ import com.spentflow.tracker.ui.components.StatusBadge
 import com.spentflow.tracker.ui.theme.AmberPending
 import com.spentflow.tracker.ui.theme.CoralWarning
 import com.spentflow.tracker.ui.theme.ElectricBlue
-import com.spentflow.tracker.ui.theme.EmeraldDark
 import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.ui.theme.PurpleBadge
 import com.spentflow.tracker.utils.CurrencyUtils
@@ -551,7 +550,7 @@ fun ReportDetailScreen(
                                         text = CurrencyUtils.formatAmount(reportReimbursable, report.currency),
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontWeight = FontWeight.Bold,
-                                            color = EmeraldDark
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     )
                                 }
@@ -714,7 +713,7 @@ fun ReportDetailScreen(
                                             text = CurrencyUtils.formatAmount(subtotal, report.currency),
                                             style = MaterialTheme.typography.titleSmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                color = EmeraldDark
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         )
                                     }

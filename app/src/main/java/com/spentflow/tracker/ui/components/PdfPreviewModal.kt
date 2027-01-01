@@ -351,9 +351,9 @@ fun PdfPreviewModal(
                         }
 
                         TextButton(onClick = onShare) {
-                            Icon(imageVector = Icons.Default.Share, contentDescription = "Share PDF", tint = EmeraldPrimary)
+                            Icon(imageVector = Icons.Default.Share, contentDescription = "Share PDF", tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share PDF", color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                            Text("Share PDF", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
                     }
 

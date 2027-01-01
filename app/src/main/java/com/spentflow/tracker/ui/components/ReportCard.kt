@@ -152,7 +152,7 @@ fun ReportCard(
                 Text(
                     text = "Created ${DateUtils.formatDate(report.createdAt)}$submitterSuffix",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

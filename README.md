@@ -11,7 +11,7 @@ Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Devi
 ### 📸 On-Device Receipt SmartScan (ML Kit OCR)
 - **Instant Offline OCR**: Powered by Google ML Kit (`com.google.mlkit:text-recognition`) for ~30ms local text extraction.
 - **Auto-Parsing**: Automatically detects merchant name, total amount, currency symbol, and payment method from receipt photos.
-- **Permanent Local Storage**: Receipt images are securely stored in the app's private files directory (`filesDir/receipts/`) and linked to expenses.
+- **Encrypted Local Storage**: Receipt images are EXIF-stripped and encrypted at rest using hardware-backed Android Keystore `AES-256-GCM` in `filesDir/receipts/`, decrypting strictly in memory for display, OCR, and PDF export.
 - **Full-Screen Photo Viewer**: Interactive modal dialog for viewing, zooming, and reviewing attached receipt photos.
 
 ### ✈️ Business Trips & Destination Autocomplete
@@ -42,7 +42,8 @@ Built with **Jetpack Compose**, **Material 3**, **Room Database**, and **On-Devi
 
 - **UI Framework**: Jetpack Compose (100% Kotlin UI) with Material 3 (Emerald Design System), `material3-window-size-class` & Jetpack WindowManager (`androidx.window:window:1.5.1`)
 - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern with Kotlin `StateFlow` and `combine` reactive streams
-- **Database**: Room v4 with KSP (Kotlin Symbol Processing) & SQLite
+- **Database**: Room v4 + SQLCipher (`net.zetetic:sqlcipher-android`) with Android Keystore-wrapped 256-bit key & KSP
+- **Encryption**: SQLCipher DB encryption at rest, Android Keystore AES-256-GCM receipt encryption, and mandatory AES-256-GCM + PBKDF2 encrypted backups
 - **Machine Learning**: Google ML Kit Text Recognition
 - **Networking**: `HttpURLConnection` for lightweight ExchangeRate-API & optional Gemini OCR queries
 - **Export Engines**: Android `PdfDocument` API + CSV Exporter

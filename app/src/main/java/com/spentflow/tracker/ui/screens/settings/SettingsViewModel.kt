@@ -9,6 +9,7 @@ import com.spentflow.tracker.data.model.ReportSettingsStore
 import com.spentflow.tracker.data.repository.ExpenseRepository
 import com.spentflow.tracker.utils.AppIconManager
 import com.spentflow.tracker.utils.AppIconVariant
+import com.spentflow.tracker.utils.BackupCrypto
 import com.spentflow.tracker.utils.BackupManager
 import com.spentflow.tracker.utils.ExchangeRateApi
 import kotlinx.coroutines.Dispatchers
@@ -132,21 +133,25 @@ class SettingsViewModel(
     }
 
     /**
-     * Exports the local database to [uri], optionally encrypting the archive with [passphrase].
+     * Exports the local database to [uri], encrypted with [passphrase] (`AES-256-GCM`).
      *
-     * Ignored if another backup or restore job is already running.
+     * Rejects passphrases shorter than [BackupCrypto.MIN_PASSPHRASE_LENGTH] and ignores the
+     * request if another backup or restore job is already running.
      *
      * @param uri Destination document [Uri] created via Storage Access Framework.
-     * @param passphrase Optional passphrase for AES-256-GCM encryption; `null` or empty exports plain JSON.
+     * @param passphrase Mandatory passphrase for AES-256-GCM encryption.
      */
-    fun exportBackup(uri: Uri, passphrase: String? = null) {
+    fun exportBackup(uri: Uri, passphrase: String) {
         if (_isBackupProcessing.value) return
+        if (passphrase.length < BackupCrypto.MIN_PASSPHRASE_LENGTH) {
+            _messages.tryEmit("Passphrase must be at least ${BackupCrypto.MIN_PASSPHRASE_LENGTH} characters")
+            return
+        }
         viewModelScope.launch {
             _isBackupProcessing.value = true
             try {
                 val success = backupManager.exportBackupToUri(context, uri, passphrase)
-                val label = if (!passphrase.isNullOrEmpty()) "Encrypted backup exported!" else "Backup exported!"
-                _messages.tryEmit(if (success) label else "Failed to export backup")
+                _messages.tryEmit(if (success) "Encrypted backup exported!" else "Failed to export encrypted backup")
             } finally {
                 _isBackupProcessing.value = false
             }

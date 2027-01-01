@@ -35,9 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.Trip
 import com.spentflow.tracker.data.model.TripStatus
-import com.spentflow.tracker.ui.theme.AmberPending
-import com.spentflow.tracker.ui.theme.EmeraldDark
-import com.spentflow.tracker.ui.theme.EmeraldPrimary
 import com.spentflow.tracker.utils.CurrencyUtils
 import com.spentflow.tracker.utils.DateUtils
 
@@ -89,13 +86,13 @@ fun TripCard(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(EmeraldPrimary.copy(alpha = 0.15f)),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.FlightTakeoff,
                             contentDescription = null,
-                            tint = EmeraldPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -122,10 +119,12 @@ fun TripCard(
                 }
 
                 // Trip Status Badge
+                val primaryAccent = MaterialTheme.colorScheme.primary
+                val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
                 val (badgeBg, badgeText) = when (trip.status) {
-                    TripStatus.UPCOMING -> Color(0xFF0284C7).copy(alpha = 0.15f) to Color(0xFF0284C7)
-                    TripStatus.ACTIVE -> EmeraldPrimary.copy(alpha = 0.2f) to EmeraldDark
-                    TripStatus.COMPLETED -> Color(0xFF64748B).copy(alpha = 0.15f) to Color(0xFF64748B)
+                    TripStatus.UPCOMING -> Color(0xFF0369A1).copy(alpha = 0.14f) to Color(0xFF0369A1)
+                    TripStatus.ACTIVE -> primaryAccent.copy(alpha = 0.15f) to primaryAccent
+                    TripStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant to secondaryText
                 }
 
                 Box(
@@ -174,7 +173,7 @@ fun TripCard(
                         homeCurrency
                     ),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = EmeraldDark
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }

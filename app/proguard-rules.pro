@@ -1,8 +1,10 @@
 # SpentFlow ProGuard & R8 Rules
 
-# Room Database Rules
+# Room Database & SQLCipher Rules
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
+-keep class net.zetetic.** { *; }
+-dontwarn net.zetetic.**
 
 # ML Kit On-Device Text Recognition (defensive keep for JNI / reflection)
 -keep class com.google.mlkit.vision.text.** { *; }

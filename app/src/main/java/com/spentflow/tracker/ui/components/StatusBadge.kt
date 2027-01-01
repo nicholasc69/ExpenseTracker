@@ -13,7 +13,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spentflow.tracker.data.model.ReportStatus
-import com.spentflow.tracker.ui.theme.EmeraldDark
 
 /**
  * Pill-shaped badge rendering a [ReportStatus]'s human-readable label with emerald tonal styling.
@@ -26,7 +25,8 @@ fun StatusBadge(
     status: ReportStatus,
     modifier: Modifier = Modifier
 ) {
-    val (bgColor, textColor) = EmeraldDark.copy(alpha = 0.15f) to EmeraldDark
+    val accent = MaterialTheme.colorScheme.primary
+    val (bgColor, textColor) = accent.copy(alpha = 0.14f) to accent
 
     Box(
         modifier = modifier
